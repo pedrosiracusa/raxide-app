@@ -10,8 +10,8 @@ Permite que cada amigo se identifique no evento usando o próprio navegador e re
 O sistema SHALL solicitar que o visitante selecione quem ele é na lista de participantes na primeira visita ao link do evento e persistir essa escolha no `localStorage` do navegador.
 
 #### Scenario: Primeiro acesso ao link do evento
-- **WHEN** um participante abre `/e/<eventId>` sem identidade salva para aquele evento no `localStorage`
-- **THEN** o sistema MUST exibir a seleção de participantes da lista para que ele escolha seu nome e salve o `participantId` no `localStorage`
+- **WHEN** um participante não administrador abre `/e/<eventId>` sem identidade salva para aquele evento no `localStorage`
+- **THEN** o sistema MUST ocultar as informações do evento e exibir a seleção de participantes da lista para que ele escolha seu nome e salve o `participantId` no `localStorage`
 
 #### Scenario: Retorno posterior no mesmo navegador
 - **WHEN** o participante reabre `/e/<eventId>` no mesmo navegador
@@ -20,9 +20,9 @@ O sistema SHALL solicitar que o visitante selecione quem ele é na lista de part
 ### Requirement: Cadastro de despesa com exceções de rateio
 O sistema SHALL permitir que um participante identificado (ou o administrador) registre uma despesa em evento aberto informando descrição, valor em centavos maior que zero, quem pagou e quais participantes entram na divisão.
 
-#### Scenario: Despesa padrão dividida entre todos
-- **WHEN** um participante registra uma despesa com descrição e valor positivo mantendo todos os participantes selecionados
-- **THEN** o sistema MUST armazenar o valor em centavos inteiros e vincular todos os participantes selecionados ao rateio dessa despesa
+#### Scenario: Despesa padrão dividida entre todos com inclusão automática futura
+- **WHEN** um participante ou administrador registra ou edita uma despesa mantendo todos os participantes atuais selecionados
+- **THEN** o sistema MUST armazenar o valor em centavos inteiros, marcar a despesa como `split_all = 1` e incluir automaticamente novos participantes adicionados posteriormente ao evento
 
 #### Scenario: Despesa com exceção de participantes
 - **WHEN** um participante desmarca um ou mais participantes na criação ou edição da despesa

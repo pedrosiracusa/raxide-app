@@ -35,7 +35,7 @@ Restrições principais:
 - **Decisão**: Schema relacional simples com valores monetários sempre em `INTEGER` (`amount_cents`):
   - `events (id TEXT PK, title TEXT, status TEXT, created_at TEXT)`
   - `participants (id TEXT PK, event_id TEXT FK, name TEXT, pix_key TEXT)`
-  - `expenses (id TEXT PK, event_id TEXT FK, paid_by_id TEXT FK, description TEXT, amount_cents INTEGER, created_at TEXT)`
+  - `expenses (id TEXT PK, event_id TEXT FK, paid_by_id TEXT FK, description TEXT, amount_cents INTEGER, created_at TEXT, split_all INTEGER DEFAULT 0)`
   - `expense_participants (expense_id TEXT FK, participant_id TEXT FK, PK(expense_id, participant_id))`
   - `settlement_payments (id TEXT PK, event_id TEXT FK, from_id TEXT FK, to_id TEXT FK, amount_cents INTEGER, paid_at TEXT, UNIQUE(event_id, from_id, to_id, amount_cents))`
 - **Rationale**: `ON DELETE CASCADE` em `event_id` permite apagar eventos antigos com um único `DELETE FROM events WHERE id = ?`. A constraint `UNIQUE(event_id, from_id, to_id, amount_cents)` permite conciliar pagamentos já marcados quando despesas não alteram aquela transferência específica.
@@ -55,9 +55,13 @@ Restrições principais:
 
 ### 5. Algoritmo de Fechamento (`shared/settlement.ts`)
 - **Decisão**: Módulo TypeScript puro compartilhado (sem dependências de DOM ou Workers) com duas etapas determinísticas:
-  1. **Rateio por despesa**: Para cada despesa com `K` participantes selecionados (ordenados por `participant.id`), `base = Math.floor(amount / K)` e `remainder = amount % K`; os `remainder` primeiros recebem `base + 1` e os demais recebem `base`.
+  1. **Rateio por despesa**: As despesas são ordenadas por `createdAt` e `id`. Para cada despesa com `K` participantes selecionados, ordena-se por menor quantidade de centavos extras já recebidos (`extraCentCount`, desempatando por `id`), atribuindo `base + 1` aos `remainder` primeiros e `base` aos demais.
   2. **Minimização de transferências**: Calcula `net = totalPaid - totalOwed` para cada participante. Separa devedores (`net < 0`) e credores (`net > 0`), ordenados por maior valor absoluto (com desempate determinístico por `id`), casando `min(|debt|, credit)` iterativamente até zerar todos os saldos.
-- **Rationale**: Garante invariante `sum(net) === 0`, no máximo `N - 1` transferências e resultado 100% reproduzível entre backend e testes unitários.
+- **Rationale**: Garante invariante `sum(net) === 0`, no máximo `N - 1` transferências, distribuição justa de centavos de resto entre múltiplos gastos e resultado 100% reproduzível entre backend e testes unitários.
+
+### 6. UI com Dialog Compartilhado e Proteção contra Indexação
+- **Dialogs**: Toda entrada de dados (criar evento, lançar/editar despesa, gerenciar participantes em rascunho, editar Pix) e confirmações de exclusão usam o componente compartilhado `src/client/components/ui/Dialog.tsx` com travamento de rolagem do fundo.
+- **Não-indexação (`noindex`)**: `index.html`, `public/_headers` e o middleware `/api/*` do Worker enviam `noindex, nofollow, noarchive` (sem bloqueio em `robots.txt` para permitir desindexação pelo Googlebot).
 
 ## Risks / Trade-offs
 

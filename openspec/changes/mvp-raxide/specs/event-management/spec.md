@@ -13,8 +13,8 @@ O sistema SHALL permitir que o administrador autenticado crie um evento informan
 - **WHEN** o administrador envia um título válido e ao menos um participante
 - **THEN** o sistema MUST persistir o evento com status `open`, gerar um identificador único longo (mínimo 120 bits de entropia) e retornar a URL compartilhável do evento
 
-#### Scenario: Tentativa de criar evento sem título ou sem participantes
-- **WHEN** o administrador envia um título vazio ou lista de participantes vazia
+#### Scenario: Tentativa de criar evento sem título, sem participantes ou com nomes duplicados
+- **WHEN** o administrador envia um título vazio, lista de participantes vazia ou participantes com nomes repetidos (case-insensitive)
 - **THEN** o sistema MUST rejeitar a requisição com status HTTP 400
 
 ### Requirement: Listagem e exclusão de eventos pelo administrador
@@ -29,15 +29,19 @@ O sistema SHALL permitir que o administrador liste todos os seus eventos e exclu
 - **THEN** o sistema MUST remover o evento, seus participantes, suas despesas e os registros de pagamento associados
 
 ### Requirement: Gestão de participantes e chave Pix
-O sistema SHALL permitir que o administrador adicione ou remova participantes de um evento e cadastre ou atualize a chave Pix opcional de cada participante.
+O sistema SHALL permitir que o administrador adicione, edite (nome e chave Pix opcional) ou remova participantes de um evento garantindo unicidade de nomes no evento (case-insensitive), com edição em rascunho na UI e salvamento em lote no rodapé do modal.
 
 #### Scenario: Atualização de participante com chave Pix
-- **WHEN** o administrador adiciona um participante ou informa uma chave Pix para um participante existente
-- **THEN** o sistema MUST persistir o nome e a chave Pix e exibi-los na visualização pública do evento
+- **WHEN** o administrador adiciona um participante ou informa/edita nome e chave Pix de um participante existente e confirma o salvamento
+- **THEN** o sistema MUST persistir o nome e a chave Pix e incluí-lo automaticamente nas despesas previamente marcadas para todos (`split_all = 1`)
 
-#### Scenario: Impedir remoção de participante com despesas vinculadas
-- **WHEN** o administrador tenta remover um participante que já é pagador de alguma despesa ou participa de algum rateio registrado
-- **THEN** o sistema MUST rejeitar a remoção com status HTTP 409 informando que há despesas vinculadas
+#### Scenario: Bloqueio de nomes duplicados no evento
+- **WHEN** o administrador tenta adicionar ou renomear um participante com um nome já existente no mesmo evento (ignorando maiúsculas/minúsculas e espaços)
+- **THEN** o sistema MUST rejeitar a operação com status HTTP 409
+
+#### Scenario: Remoção de participante com despesas ou rateios vinculados
+- **WHEN** o administrador confirma a remoção de um participante que possui despesas pagas ou rateios vinculados
+- **THEN** o sistema MUST exigir confirmação na UI (com alerta de warning quando houver despesas no próprio nome), remover as despesas pagas por ele, removê-lo dos rateios de terceiros (limpando despesas órfãs) e recalcular o resumo do evento
 
 ### Requirement: Encerramento e reabertura de evento
 O sistema SHALL permitir que o administrador encerre (trave) um evento aberto e o reabra caso precise de ajustes.
@@ -50,12 +54,20 @@ O sistema SHALL permitir que o administrador encerre (trave) um evento aberto e 
 - **WHEN** o administrador aciona a reabertura de um evento com status `closed`
 - **THEN** o sistema MUST alterar o status do evento para `open`
 
-### Requirement: Acesso público ao evento apenas via identificador longo
-O sistema SHALL permitir a leitura dos dados do evento exclusivamente pelo identificador longo compartilhável, sem listagem pública de eventos.
+### Requirement: Acesso público ao evento apenas via identificador longo e visibilidade progressiva
+O sistema SHALL permitir a leitura dos dados do evento exclusivamente pelo identificador longo compartilhável, sem listagem pública de eventos, condicionando a exibição na interface à identificação do participante e ao status do evento.
 
-#### Scenario: Evento acessado com identificador válido
-- **WHEN** qualquer usuário acessa o link `/e/<eventId>` com um identificador existente
-- **THEN** o sistema MUST carregar os dados do evento, participantes, despesas e resumo de fechamento
+#### Scenario: Evento acessado por não-admin antes da identificação
+- **WHEN** um visitante não administrador acessa `/e/<eventId>` sem identidade selecionada
+- **THEN** a interface MUST exibir apenas o cabeçalho do evento e a seleção de identidade, ocultando despesas, fechamento e resumo por pessoa
+
+#### Scenario: Evento aberto acessado por participante identificado
+- **WHEN** um participante identificado (não-admin) visualiza um evento com status `open`
+- **THEN** a interface MUST exibir as despesas do evento e ocultar o fechamento, o resumo por pessoa e o saldo individual até que o evento seja encerrado
+
+#### Scenario: Evento encerrado ou acesso pelo administrador
+- **WHEN** o evento possui status `closed` ou o visitante está autenticado como administrador
+- **THEN** a interface MUST exibir todas as seções na ordem fixa: **Despesas**, **Fechamento (quem paga quem)** e **Resumo por pessoa**
 
 #### Scenario: Identificador inexistente
 - **WHEN** um usuário acessa `/e/<eventId>` com um identificador inválido ou inexistente
