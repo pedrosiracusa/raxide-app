@@ -1,4 +1,4 @@
-import type { Transfer } from "../shared/types";
+import type { EventStatus, Transfer } from "../shared/types";
 
 /**
  * Define se os detalhes do evento (gastos, fechamento e resumo) podem ser exibidos.
@@ -11,6 +11,19 @@ export function canViewEventDetails({
   hasIdentifiedParticipant: boolean;
 }): boolean {
   return isAdmin || hasIdentifiedParticipant;
+}
+
+/**
+ * Define se o fechamento e o resumo por pessoa podem ser exibidos.
+ */
+export function canViewSettlement({
+  isAdmin,
+  status,
+}: {
+  isAdmin: boolean;
+  status: EventStatus;
+}): boolean {
+  return isAdmin || status === "closed";
 }
 
 /**

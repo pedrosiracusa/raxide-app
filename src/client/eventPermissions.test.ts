@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   canToggleTransferPaid,
   canViewEventDetails,
+  canViewSettlement,
   formatUserPaymentTargets,
   sortTransfersForUser,
 } from "./eventPermissions";
@@ -108,5 +109,20 @@ describe("formatUserPaymentTargets", () => {
     expect(
       formatUserPaymentTargets([{ fromId: "p1", toName: "Pedro", amountCents: 1000 }], null, formatMock),
     ).toBe("");
+  });
+});
+
+describe("canViewSettlement", () => {
+  it("oculta fechamento e resumo para não-admin enquanto evento está aberto", () => {
+    expect(canViewSettlement({ isAdmin: false, status: "open" })).toBe(false);
+  });
+
+  it("exibe fechamento e resumo para não-admin após evento encerrado", () => {
+    expect(canViewSettlement({ isAdmin: false, status: "closed" })).toBe(true);
+  });
+
+  it("exibe fechamento e resumo para admin a qualquer momento", () => {
+    expect(canViewSettlement({ isAdmin: true, status: "open" })).toBe(true);
+    expect(canViewSettlement({ isAdmin: true, status: "closed" })).toBe(true);
   });
 });

@@ -17,10 +17,12 @@ import {
 } from "lucide-react";
 import type { EventDetail, Expense, Transfer } from "../../shared/types";
 import { api } from "../api";
+import { CopyWhatsAppButton } from "../components/CopyWhatsAppButton";
 import { Dialog } from "../components/ui/Dialog";
 import {
   canToggleTransferPaid,
   canViewEventDetails,
+  canViewSettlement,
   formatUserPaymentTargets,
   sortTransfersForUser,
 } from "../eventPermissions";
@@ -414,7 +416,18 @@ export function EventPage() {
   }
 
   async function copyText(text: string, key: string) {
-    await navigator.clipboard.writeText(text);
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textarea);
+    }
     setCopiedKey(key);
     window.setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 2000);
   }
@@ -445,6 +458,7 @@ export function EventPage() {
     isAdmin,
     hasIdentifiedParticipant: Boolean(currentParticipant),
   });
+  const showSettlement = canViewSettlement({ isAdmin, status: event.status });
 
   return (
     <div className="min-h-screen bg-slate-50 px-4 py-6 pb-16">
@@ -578,7 +592,7 @@ export function EventPage() {
         {canViewDetails && (
           <>
         {/* Destaque do saldo individual */}
-        {currentBalance && (
+        {showSettlement && currentBalance && (
           <div
             className={`rounded-2xl border p-4 text-sm ${
               currentBalance.netCents > 0
@@ -626,100 +640,6 @@ export function EventPage() {
             </div>
           )
         )}
-
-        {/* Fechamento / Transferências */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-          <h2 className="text-lg font-semibold text-slate-900">Fechamento (quem paga quem)</h2>
-          {event.summary.transfers.length === 0 ? (
-            <p className="text-sm text-slate-500">Nenhuma transferência pendente no momento.</p>
-          ) : (
-            <div className="space-y-2.5">
-              {sortTransfersForUser(event.summary.transfers, selectedParticipantId).map((t) => {
-                const key = `${t.fromId}-${t.toId}-${t.amountCents}`;
-                const isUserPaying = Boolean(selectedParticipantId) && t.fromId === selectedParticipantId;
-                const isUserReceiving =
-                  Boolean(selectedParticipantId) && t.toId === selectedParticipantId;
-                return (
-                  <div
-                    key={key}
-                    className={`flex flex-col justify-between gap-3 rounded-xl border p-3.5 sm:flex-row sm:items-center ${
-                      t.isPaid
-                        ? "border-emerald-200 bg-emerald-50/60"
-                        : isUserPaying
-                          ? "border-2 border-amber-400 bg-amber-50/60 shadow-2xs"
-                          : isUserReceiving
-                            ? "border-2 border-sky-400 bg-sky-50/60 shadow-2xs"
-                            : "border-slate-200 bg-slate-50"
-                    }`}
-                  >
-                    <div>
-                      <div className="flex flex-wrap items-center gap-1.5 text-sm">
-                        <strong className={t.isPaid ? "text-slate-500 line-through" : "text-slate-900"}>
-                          {t.fromName}
-                        </strong>
-                        <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
-                        <strong className={t.isPaid ? "text-slate-500 line-through" : "text-slate-900"}>
-                          {t.toName}
-                        </strong>
-                        <span
-                          className={`ml-1 font-bold ${
-                            t.isPaid ? "text-emerald-700 line-through" : "text-emerald-700"
-                          }`}
-                        >
-                          {formatCents(t.amountCents)}
-                        </span>
-                      </div>
-                      {t.toPixKey && (
-                        <div className="mt-1 flex items-center gap-2 text-xs text-slate-600">
-                          <span>Pix: {t.toPixKey}</span>
-                          <button
-                            type="button"
-                            onClick={() => copyText(t.toPixKey!, key)}
-                            className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 text-xs font-medium text-slate-700 shadow-2xs ring-1 ring-slate-200 hover:bg-slate-100"
-                          >
-                            {copiedKey === key ? (
-                              <>
-                                <Check className="h-3 w-3 text-emerald-600" />
-                                Copiado
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-3 w-3" />
-                                Copiar Pix
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {canToggleTransferPaid({ isAdmin, selectedParticipantId, transfer: t }) ? (
-                      <button
-                        type="button"
-                        onClick={() => handleToggleTransferPaid(t)}
-                        className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                          t.isPaid
-                            ? "bg-emerald-600 text-white hover:bg-emerald-700"
-                            : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
-                        }`}
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        {t.isPaid ? "Pago" : "Marcar como pago"}
-                      </button>
-                    ) : t.isPaid ? (
-                      <span className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-100 px-3 py-1.5 text-xs font-medium text-emerald-800">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Pago
-                      </span>
-                    ) : (
-                      <span className="text-xs font-medium text-slate-400">Pendente</span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
 
         {/* Lista de despesas */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
@@ -783,46 +703,157 @@ export function EventPage() {
           )}
         </section>
 
-        {/* Tabela de saldos */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
-          <h2 className="text-base font-semibold text-slate-900">Resumo por pessoa</h2>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 text-xs text-slate-500">
-                  <th className="py-2 font-medium">Pessoa</th>
-                  <th className="py-2 text-right font-medium">Pagou</th>
-                  <th className="py-2 text-right font-medium">Parte</th>
-                  <th className="py-2 text-right font-medium">Saldo</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {event.summary.balances.map((b) => (
-                  <tr key={b.participantId}>
-                    <td className="py-2 font-medium text-slate-900">{b.name}</td>
-                    <td className="py-2 text-right text-slate-600">
-                      {formatCents(b.totalPaidCents)}
-                    </td>
-                    <td className="py-2 text-right text-slate-600">
-                      {formatCents(b.totalOwedCents)}
-                    </td>
-                    <td
-                      className={`py-2 text-right font-semibold ${
-                        b.netCents > 0
-                          ? "text-emerald-700"
-                          : b.netCents < 0
-                            ? "text-rose-600"
-                            : "text-slate-500"
-                      }`}
-                    >
-                      {b.netCents > 0 ? `+${formatCents(b.netCents)}` : formatCents(b.netCents)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        {/* Fechamento e Resumo por pessoa (visível após fechar, ou sempre para o admin) */}
+        {showSettlement && (
+          <>
+            {/* Fechamento / Transferências */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-semibold text-slate-900">Fechamento (quem paga quem)</h2>
+                <CopyWhatsAppButton
+                  event={event}
+                  copied={copiedKey === "whatsapp-settlement"}
+                  onCopy={(text) => void copyText(text, "whatsapp-settlement")}
+                />
+              </div>
+              {event.summary.transfers.length === 0 ? (
+                <p className="text-sm text-slate-500">Nenhuma transferência pendente no momento.</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {sortTransfersForUser(event.summary.transfers, selectedParticipantId).map((t) => {
+                    const key = `${t.fromId}-${t.toId}-${t.amountCents}`;
+                    const isUserPaying =
+                      Boolean(selectedParticipantId) && t.fromId === selectedParticipantId;
+                    const isUserReceiving =
+                      Boolean(selectedParticipantId) && t.toId === selectedParticipantId;
+                    return (
+                      <div
+                        key={key}
+                        className={`flex flex-col justify-between gap-3 rounded-xl border p-3.5 sm:flex-row sm:items-center ${
+                          t.isPaid
+                            ? "border-emerald-200 bg-emerald-50/60"
+                            : isUserPaying
+                              ? "border-2 border-amber-400 bg-amber-50/60 shadow-2xs"
+                              : isUserReceiving
+                                ? "border-2 border-sky-400 bg-sky-50/60 shadow-2xs"
+                                : "border-slate-200 bg-slate-50"
+                        }`}
+                      >
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-sm">
+                            <strong
+                              className={t.isPaid ? "text-slate-500 line-through" : "text-slate-900"}
+                            >
+                              {t.fromName}
+                            </strong>
+                            <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
+                            <strong
+                              className={t.isPaid ? "text-slate-500 line-through" : "text-slate-900"}
+                            >
+                              {t.toName}
+                            </strong>
+                            <span
+                              className={`ml-1 font-bold ${
+                                t.isPaid ? "text-emerald-700 line-through" : "text-emerald-700"
+                              }`}
+                            >
+                              {formatCents(t.amountCents)}
+                            </span>
+                          </div>
+                          {t.toPixKey && (
+                            <div className="mt-1 flex items-center gap-2 text-xs text-slate-600">
+                              <span>Pix: {t.toPixKey}</span>
+                              <button
+                                type="button"
+                                onClick={() => copyText(t.toPixKey!, key)}
+                                className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 text-xs font-medium text-slate-700 shadow-2xs ring-1 ring-slate-200 hover:bg-slate-100"
+                              >
+                                {copiedKey === key ? (
+                                  <>
+                                    <Check className="h-3 w-3 text-emerald-600" />
+                                    Copiado
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="h-3 w-3" />
+                                    Copiar Pix
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {canToggleTransferPaid({ isAdmin, selectedParticipantId, transfer: t }) ? (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleTransferPaid(t)}
+                            className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                              t.isPaid
+                                ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                                : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                            }`}
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            {t.isPaid ? "Pago" : "Marcar como pago"}
+                          </button>
+                        ) : t.isPaid ? (
+                          <span className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-100 px-3 py-1.5 text-xs font-medium text-emerald-800">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Pago
+                          </span>
+                        ) : (
+                          <span className="text-xs font-medium text-slate-400">Pendente</span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Tabela de saldos */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+              <h2 className="text-base font-semibold text-slate-900">Resumo por pessoa</h2>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-xs text-slate-500">
+                      <th className="py-2 font-medium">Pessoa</th>
+                      <th className="py-2 text-right font-medium">Pagou</th>
+                      <th className="py-2 text-right font-medium">Parte</th>
+                      <th className="py-2 text-right font-medium">Saldo</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {event.summary.balances.map((b) => (
+                      <tr key={b.participantId}>
+                        <td className="py-2 font-medium text-slate-900">{b.name}</td>
+                        <td className="py-2 text-right text-slate-600">
+                          {formatCents(b.totalPaidCents)}
+                        </td>
+                        <td className="py-2 text-right text-slate-600">
+                          {formatCents(b.totalOwedCents)}
+                        </td>
+                        <td
+                          className={`py-2 text-right font-semibold ${
+                            b.netCents > 0
+                              ? "text-emerald-700"
+                              : b.netCents < 0
+                                ? "text-rose-600"
+                                : "text-slate-500"
+                          }`}
+                        >
+                          {b.netCents > 0 ? `+${formatCents(b.netCents)}` : formatCents(b.netCents)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </>
+        )}
           </>
         )}
       </div>
