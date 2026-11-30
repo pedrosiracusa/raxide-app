@@ -1,0 +1,73 @@
+export type EventStatus = "open" | "closed";
+
+export interface Participant {
+  id: string;
+  eventId: string;
+  name: string;
+  pixKey: string | null;
+}
+
+export interface Expense {
+  id: string;
+  eventId: string;
+  paidById: string;
+  description: string;
+  amountCents: number;
+  createdAt: string;
+  splitAmongIds: string[];
+}
+
+export interface SettlementPaymentRecord {
+  id: string;
+  eventId: string;
+  fromId: string;
+  toId: string;
+  amountCents: number;
+  paidAt: string;
+}
+
+export interface ParticipantBalance {
+  participantId: string;
+  name: string;
+  pixKey: string | null;
+  totalPaidCents: number;
+  totalOwedCents: number;
+  netCents: number;
+}
+
+export interface Transfer {
+  fromId: string;
+  fromName: string;
+  toId: string;
+  toName: string;
+  toPixKey: string | null;
+  amountCents: number;
+  isPaid: boolean;
+  paidAt: string | null;
+}
+
+export interface EventSummary {
+  totalSpentCents: number;
+  balances: ParticipantBalance[];
+  transfers: Transfer[];
+}
+
+export interface EventDetail {
+  id: string;
+  title: string;
+  status: EventStatus;
+  createdAt: string;
+  participants: Participant[];
+  expenses: Expense[];
+  summary: EventSummary;
+}
+
+export interface AdminEventListItem {
+  id: string;
+  title: string;
+  status: EventStatus;
+  createdAt: string;
+  participantCount: number;
+  expenseCount: number;
+  totalSpentCents: number;
+}

@@ -1,0 +1,4 @@
+GOOGLE_CLIENT_ID="seu-client-id.apps.googleusercontent.com"
+ADMIN_EMAIL="seu-email@gmail.com"
+SESSION_SECRET="troque-por-uma-chave-secreta-aleatoria"
+enableLoginBypass="false"

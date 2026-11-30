@@ -1,0 +1,112 @@
+import { describe, expect, it } from "vitest";
+import {
+  canToggleTransferPaid,
+  canViewEventDetails,
+  formatUserPaymentTargets,
+  sortTransfersForUser,
+} from "./eventPermissions";
+
+describe("canViewEventDetails", () => {
+  it("oculta os detalhes para não-admin antes de se identificar", () => {
+    expect(canViewEventDetails({ isAdmin: false, hasIdentifiedParticipant: false })).toBe(false);
+  });
+
+  it("exibe os detalhes para não-admin após se identificar", () => {
+    expect(canViewEventDetails({ isAdmin: false, hasIdentifiedParticipant: true })).toBe(true);
+  });
+
+  it("exibe os detalhes para admin mesmo sem identidade selecionada", () => {
+    expect(canViewEventDetails({ isAdmin: true, hasIdentifiedParticipant: false })).toBe(true);
+  });
+});
+
+describe("canToggleTransferPaid", () => {
+  const transfer = { fromId: "p1", toId: "p2" };
+
+  it("permite ao admin marcar/desmarcar qualquer transferência", () => {
+    expect(
+      canToggleTransferPaid({ isAdmin: true, selectedParticipantId: null, transfer }),
+    ).toBe(true);
+    expect(
+      canToggleTransferPaid({ isAdmin: true, selectedParticipantId: "p3", transfer }),
+    ).toBe(true);
+  });
+
+  it("permite ao usuário marcar/desmarcar quando é quem paga (fromId) ou quem recebe (toId)", () => {
+    expect(
+      canToggleTransferPaid({ isAdmin: false, selectedParticipantId: "p1", transfer }),
+    ).toBe(true);
+    expect(
+      canToggleTransferPaid({ isAdmin: false, selectedParticipantId: "p2", transfer }),
+    ).toBe(true);
+  });
+
+  it("bloqueia usuário não-admin não envolvido na transferência (terceiro) ou sem identificação", () => {
+    expect(
+      canToggleTransferPaid({ isAdmin: false, selectedParticipantId: "p3", transfer }),
+    ).toBe(false);
+    expect(
+      canToggleTransferPaid({ isAdmin: false, selectedParticipantId: null, transfer }),
+    ).toBe(false);
+  });
+});
+
+describe("sortTransfersForUser", () => {
+  const transfers = [
+    { fromId: "p2", toId: "p3", amountCents: 1000 },
+    { fromId: "p1", toId: "p2", amountCents: 2000 },
+    { fromId: "p3", toId: "p1", amountCents: 3000 },
+    { fromId: "p1", toId: "p3", amountCents: 1500 },
+  ];
+
+  it("coloca pagamentos do usuário primeiro, depois recebimentos e por fim terceiros", () => {
+    const sorted = sortTransfersForUser(transfers, "p1");
+    expect(sorted.map((t) => `${t.fromId}->${t.toId}`)).toEqual([
+      "p1->p2",
+      "p1->p3",
+      "p3->p1",
+      "p2->p3",
+    ]);
+  });
+
+  it("mantém a ordem original quando não há usuário selecionado", () => {
+    const sorted = sortTransfersForUser(transfers, null);
+    expect(sorted).toEqual(transfers);
+  });
+});
+
+describe("formatUserPaymentTargets", () => {
+  const formatMock = (cents: number) => `R$ ${(cents / 100).toFixed(2).replace(".", ",")}`;
+
+  it("exibe apenas o nome quando há um único recebedor", () => {
+    const result = formatUserPaymentTargets(
+      [
+        { fromId: "p1", toName: "Pedro", amountCents: 26721 },
+        { fromId: "p2", toName: "Ana", amountCents: 5000 },
+      ],
+      "p1",
+      formatMock,
+    );
+    expect(result).toBe(" para Pedro");
+  });
+
+  it("detalha os valores por pessoa quando há múltiplos recebedores", () => {
+    const result = formatUserPaymentTargets(
+      [
+        { fromId: "p1", toName: "Pedro", amountCents: 16721 },
+        { fromId: "p1", toName: "Ana", amountCents: 5000 },
+        { fromId: "p1", toName: "Caio", amountCents: 5000 },
+      ],
+      "p1",
+      formatMock,
+    );
+    expect(result).toBe(" (R$ 167,21 para Pedro, R$ 50,00 para Ana e R$ 50,00 para Caio)");
+  });
+
+  it("retorna vazio quando não há pagamentos ou usuário selecionado", () => {
+    expect(formatUserPaymentTargets([], "p1", formatMock)).toBe("");
+    expect(
+      formatUserPaymentTargets([{ fromId: "p1", toName: "Pedro", amountCents: 1000 }], null, formatMock),
+    ).toBe("");
+  });
+});
