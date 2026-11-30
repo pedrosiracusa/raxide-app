@@ -147,4 +147,89 @@ describe("calculateEventSummary", () => {
     expect(summary.transfers).toEqual([]);
     expect(summary.balances.every((b) => b.netCents === 0)).toBe(true);
   });
+
+  it("suporta múltiplos usuários fora de 1 gasto específico, inclusive quando o pagador não entra no rateio", () => {
+    const participants = [
+      makeParticipant("p1", "Ana"),
+      makeParticipant("p2", "Beto"),
+      makeParticipant("p3", "Caio"),
+      makeParticipant("p4", "Dani"),
+    ];
+    // p1 paga R$ 100,00 apenas para p2 e p3 (p1 e p4 fora do rateio)
+    const expenses = [makeExpense("e1", "p1", 10000, ["p2", "p3"], "Presente")];
+
+    const summary = calculateEventSummary(participants, expenses);
+    const byId = new Map(summary.balances.map((b) => [b.participantId, b]));
+
+    expect(byId.get("p1")?.totalPaidCents).toBe(10000);
+    expect(byId.get("p1")?.totalOwedCents).toBe(0);
+    expect(byId.get("p1")?.netCents).toBe(10000);
+    expect(byId.get("p2")?.netCents).toBe(-5000);
+    expect(byId.get("p3")?.netCents).toBe(-5000);
+    expect(byId.get("p4")?.netCents).toBe(0);
+
+    expect(summary.transfers).toHaveLength(2);
+    expect(summary.transfers.some((t) => t.fromId === "p4" || t.toId === "p4")).toBe(false);
+  });
+
+  it("suporta múltiplos usuários fora de múltiplos gastos distintos", () => {
+    const participants = [
+      makeParticipant("p1", "Ana"),
+      makeParticipant("p2", "Beto"),
+      makeParticipant("p3", "Caio"),
+      makeParticipant("p4", "Dani"),
+    ];
+    const expenses = [
+      // e1: p3 e p4 fora -> 6000 para p1 e p2
+      makeExpense("e1", "p1", 12000, ["p1", "p2"], "Carne"),
+      // e2: p1 fora -> 3000 para p2, p3 e p4
+      makeExpense("e2", "p2", 9000, ["p2", "p3", "p4"], "Bebida"),
+      // e3: p2 e p3 fora -> 2000 para p1 e p4
+      makeExpense("e3", "p3", 4000, ["p1", "p4"], "Sobremesa"),
+    ];
+
+    const summary = calculateEventSummary(participants, expenses);
+    const byId = new Map(summary.balances.map((b) => [b.participantId, b]));
+
+    expect(summary.totalSpentCents).toBe(25000);
+    expect(byId.get("p1")?.netCents).toBe(4000);
+    expect(byId.get("p2")?.netCents).toBe(0);
+    expect(byId.get("p3")?.netCents).toBe(1000);
+    expect(byId.get("p4")?.netCents).toBe(-5000);
+
+    expect(summary.transfers).toHaveLength(2);
+    expect(summary.transfers.map((t) => `${t.fromId}->${t.toId}:${t.amountCents}`)).toEqual([
+      "p4->p1:4000",
+      "p4->p3:1000",
+    ]);
+  });
+
+  it("mantém saldo zerado e sem transferências para participante fora de todos os gastos", () => {
+    const participants = [
+      makeParticipant("p1", "Ana"),
+      makeParticipant("p2", "Beto"),
+      makeParticipant("p3", "Caio (só olhando)"),
+    ];
+    const expenses = [
+      makeExpense("e1", "p1", 6000, ["p1", "p2"], "Pizza"),
+      makeExpense("e2", "p2", 4000, ["p1", "p2"], "Refri"),
+    ];
+
+    const summary = calculateEventSummary(participants, expenses);
+    const byId = new Map(summary.balances.map((b) => [b.participantId, b]));
+
+    expect(byId.get("p1")?.netCents).toBe(1000);
+    expect(byId.get("p2")?.netCents).toBe(-1000);
+    expect(byId.get("p3")).toMatchObject({
+      totalPaidCents: 0,
+      totalOwedCents: 0,
+      netCents: 0,
+    });
+    expect(summary.transfers).toHaveLength(1);
+    expect(summary.transfers[0]).toMatchObject({
+      fromId: "p2",
+      toId: "p1",
+      amountCents: 1000,
+    });
+  });
 });

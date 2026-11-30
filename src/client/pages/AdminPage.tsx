@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  AlertTriangle,
   Check,
   Copy,
   ExternalLink,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import type { AdminEventListItem } from "../../shared/types";
 import { api } from "../api";
+import { Dialog } from "../components/ui/Dialog";
 import { GoogleSignInButton } from "../components/GoogleSignInButton";
 import { formatCents, formatDateShort } from "../format";
 
@@ -29,12 +31,16 @@ export function AdminPage() {
   const [events, setEvents] = useState<AdminEventListItem[]>([]);
   const [error, setError] = useState<string | null>(null);
 
+  const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [draftParticipants, setDraftParticipants] = useState<DraftParticipant[]>([
     { name: "", pixKey: "" },
     { name: "", pixKey: "" },
   ]);
   const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [pendingDeleteEvent, setPendingDeleteEvent] = useState<AdminEventListItem | null>(null);
+  const [deletingEvent, setDeletingEvent] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const loadSessionAndEvents = useCallback(async () => {
@@ -107,16 +113,32 @@ export function AdminPage() {
     );
   }
 
+  function openCreateDialog() {
+    setTitle("");
+    setDraftParticipants([
+      { name: "", pixKey: "" },
+      { name: "", pixKey: "" },
+    ]);
+    setCreateError(null);
+    setCreateDialogOpen(true);
+  }
+
+  function closeCreateDialog() {
+    setCreateDialogOpen(false);
+    setCreateError(null);
+  }
+
   async function handleCreateEvent(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setCreateError(null);
 
     const valid = draftParticipants
       .map((p) => ({ name: p.name.trim(), pixKey: p.pixKey.trim() || null }))
       .filter((p) => p.name.length > 0);
 
     if (!title.trim() || valid.length === 0) {
-      setError("Informe o título do evento e pelo menos um participante.");
+      setCreateError("Informe o título do evento e pelo menos um participante.");
       return;
     }
 
@@ -128,10 +150,11 @@ export function AdminPage() {
         { name: "", pixKey: "" },
         { name: "", pixKey: "" },
       ]);
+      setCreateDialogOpen(false);
       const evRes = await api.listAdminEvents();
       setEvents(evRes.events);
     } catch (err) {
-      setError((err as Error).message);
+      setCreateError((err as Error).message);
     } finally {
       setCreating(false);
     }
@@ -147,13 +170,23 @@ export function AdminPage() {
     }
   }
 
-  async function handleDeleteEvent(ev: AdminEventListItem) {
-    if (!window.confirm(`Apagar o evento "${ev.title}" e todos os seus gastos?`)) return;
+  function handleDeleteEvent(ev: AdminEventListItem) {
+    setPendingDeleteEvent(ev);
+  }
+
+  async function confirmDeleteEvent() {
+    if (!pendingDeleteEvent) return;
+    setError(null);
+    setDeletingEvent(true);
     try {
-      await api.deleteEvent(ev.id);
-      setEvents((prev) => prev.filter((x) => x.id !== ev.id));
+      await api.deleteEvent(pendingDeleteEvent.id);
+      setEvents((prev) => prev.filter((x) => x.id !== pendingDeleteEvent.id));
+      setPendingDeleteEvent(null);
     } catch (err) {
       setError((err as Error).message);
+      setPendingDeleteEvent(null);
+    } finally {
+      setDeletingEvent(false);
     }
   }
 
@@ -229,81 +262,18 @@ export function AdminPage() {
           </div>
         )}
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          <h2 className="text-lg font-semibold text-slate-900">Criar novo evento</h2>
-          <form onSubmit={handleCreateEvent} className="mt-4 space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-slate-700">Nome do evento</label>
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Ex: Churrasco de Sábado"
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                required
-              />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between">
-                <label className="block text-sm font-medium text-slate-700">
-                  Participantes (chave Pix opcional)
-                </label>
-                <button
-                  type="button"
-                  onClick={addDraftParticipant}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:text-emerald-800"
-                >
-                  <UserPlus className="h-3.5 w-3.5" />
-                  Adicionar pessoa
-                </button>
-              </div>
-
-              <div className="mt-2 space-y-2">
-                {draftParticipants.map((p, idx) => (
-                  <div key={idx} className="flex gap-2">
-                    <input
-                      type="text"
-                      value={p.name}
-                      onChange={(e) => updateDraftParticipant(idx, "name", e.target.value)}
-                      placeholder={`Pessoa ${idx + 1}`}
-                      className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                    />
-                    <input
-                      type="text"
-                      value={p.pixKey}
-                      onChange={(e) => updateDraftParticipant(idx, "pixKey", e.target.value)}
-                      placeholder="Chave Pix (opcional)"
-                      className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                    />
-                    {draftParticipants.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => removeDraftParticipant(idx)}
-                        className="rounded-lg border border-slate-200 px-2.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                        title="Remover"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold text-slate-900">Eventos</h2>
             <button
-              type="submit"
-              disabled={creating}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
+              type="button"
+              onClick={openCreateDialog}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-sm font-medium text-white shadow-xs hover:bg-emerald-700"
             >
               <Plus className="h-4 w-4" />
-              {creating ? "Criando..." : "Criar evento"}
+              Novo evento
             </button>
-          </form>
-        </section>
-
-        <section className="space-y-3">
-          <h2 className="text-lg font-semibold text-slate-900">Eventos</h2>
+          </div>
           {events.length === 0 ? (
             <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
               Nenhum evento criado ainda.
@@ -395,6 +365,141 @@ export function AdminPage() {
           )}
         </section>
       </div>
+
+      <Dialog
+        open={createDialogOpen}
+        onClose={closeCreateDialog}
+        title="Criar novo evento"
+        maxWidth="lg"
+        disableClose={creating}
+      >
+        {createError && (
+          <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+            {createError}
+          </div>
+        )}
+
+        <form onSubmit={handleCreateEvent} className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700">Nome do evento</label>
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Ex: Churrasco de Sábado"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+              autoFocus
+              required
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-sm font-medium text-slate-700">
+                Participantes ({draftParticipants.length}) · Pix opcional
+              </label>
+              <button
+                type="button"
+                onClick={addDraftParticipant}
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-medium text-emerald-700 hover:text-emerald-800"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                Adicionar pessoa
+              </button>
+            </div>
+
+            <div className="mt-2 space-y-2">
+              {draftParticipants.map((p, idx) => (
+                <div
+                  key={idx}
+                  className="flex flex-col gap-2 rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 sm:flex-row sm:items-center sm:border-0 sm:bg-transparent sm:p-0"
+                >
+                  <input
+                    type="text"
+                    value={p.name}
+                    onChange={(e) => updateDraftParticipant(idx, "name", e.target.value)}
+                    placeholder={`Pessoa ${idx + 1}`}
+                    className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  />
+                  <div className="flex min-w-0 flex-1 gap-2">
+                    <input
+                      type="text"
+                      value={p.pixKey}
+                      onChange={(e) => updateDraftParticipant(idx, "pixKey", e.target.value)}
+                      placeholder="Chave Pix (opcional)"
+                      className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                    />
+                    {draftParticipants.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeDraftParticipant(idx)}
+                        className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        title="Remover"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              disabled={creating}
+              onClick={closeCreateDialog}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={creating}
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
+            >
+              <Plus className="h-4 w-4" />
+              {creating ? "Criando..." : "Criar evento"}
+            </button>
+          </div>
+        </form>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(pendingDeleteEvent)}
+        onClose={() => setPendingDeleteEvent(null)}
+        title={pendingDeleteEvent ? `Apagar "${pendingDeleteEvent.title}"?` : ""}
+        icon={
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-rose-100 text-rose-700">
+            <AlertTriangle className="h-4 w-4" />
+          </span>
+        }
+        disableClose={deletingEvent}
+      >
+        <p className="text-sm text-slate-600">
+          Tem certeza que deseja apagar este evento? Todos os participantes, gastos e
+          transferências vinculados serão removidos permanentemente.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            disabled={deletingEvent}
+            onClick={() => setPendingDeleteEvent(null)}
+            className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            disabled={deletingEvent}
+            onClick={() => void confirmDeleteEvent()}
+            className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-medium text-white hover:bg-rose-700 disabled:opacity-50"
+          >
+            {deletingEvent ? "Apagando..." : "Apagar evento"}
+          </button>
+        </div>
+      </Dialog>
     </div>
   );
 }

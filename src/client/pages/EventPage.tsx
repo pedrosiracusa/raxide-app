@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import type { EventDetail, Expense, Transfer } from "../../shared/types";
 import { api } from "../api";
+import { Dialog } from "../components/ui/Dialog";
 import {
   canToggleTransferPaid,
   canViewEventDetails,
@@ -26,6 +27,14 @@ import {
 import { resolveDefaultPaidById } from "../expenseFormDefaults";
 import { formatCents, formatCentsForInput, parseAmountToCents } from "../format";
 import { getParticipantDeletionInfo } from "../participantDeletion";
+import {
+  createClientKey,
+  createDraftFromParticipants,
+  diffParticipantDraft,
+  type DraftParticipantItem,
+  validateNewDraftParticipant,
+  validateParticipantDraft,
+} from "../participantDraft";
 
 function storageKey(eventId: string) {
   return `raxide:event:${eventId}:participantId`;
@@ -43,23 +52,30 @@ export function EventPage() {
   });
   const [choosingIdentity, setChoosingIdentity] = useState(false);
 
-  // Formulário de despesa (novo ou edição)
+  // Formulário de despesa (dialog novo ou edição)
+  const [expenseDialogOpen, setExpenseDialogOpen] = useState(false);
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
   const [description, setDescription] = useState("");
   const [amountInput, setAmountInput] = useState("");
   const [paidById, setPaidById] = useState("");
   const [splitAmongIds, setSplitAmongIds] = useState<string[]>([]);
   const [savingExpense, setSavingExpense] = useState(false);
+  const [expenseError, setExpenseError] = useState<string | null>(null);
 
   // Gestão rápida de participantes (apenas Admin)
   const [showAdminParticipants, setShowAdminParticipants] = useState(false);
+  const [draftParticipants, setDraftParticipants] = useState<DraftParticipantItem[]>([]);
   const [newParticipantName, setNewParticipantName] = useState("");
   const [newParticipantPix, setNewParticipantPix] = useState("");
+  const [participantError, setParticipantError] = useState<string | null>(null);
+  const [savingParticipants, setSavingParticipants] = useState(false);
   const [pendingDeleteParticipant, setPendingDeleteParticipant] = useState<{
-    id: string;
+    clientKey: string;
+    id?: string;
     name: string;
   } | null>(null);
-  const [deletingParticipant, setDeletingParticipant] = useState(false);
+  const [pendingDeleteExpense, setPendingDeleteExpense] = useState<Expense | null>(null);
+  const [deletingExpense, setDeletingExpense] = useState(false);
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -127,19 +143,41 @@ export function EventPage() {
     }
   }
 
+  function openNewExpenseDialog() {
+    setEditingExpenseId(null);
+    setDescription("");
+    setAmountInput("");
+    setExpenseError(null);
+    if (event) {
+      setSplitAmongIds(event.participants.map((p) => p.id));
+      setPaidById(
+        resolveDefaultPaidById({
+          prevPaidById: "",
+          isAdmin,
+          selectedParticipantId,
+          participants: event.participants,
+        }),
+      );
+    }
+    setExpenseDialogOpen(true);
+  }
+
   function startEditExpense(expense: Expense) {
     setEditingExpenseId(expense.id);
     setDescription(expense.description);
     setAmountInput(formatCentsForInput(expense.amountCents));
     setPaidById(expense.paidById);
     setSplitAmongIds(expense.splitAmongIds);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setExpenseError(null);
+    setExpenseDialogOpen(true);
   }
 
   function cancelEditExpense() {
+    setExpenseDialogOpen(false);
     setEditingExpenseId(null);
     setDescription("");
     setAmountInput("");
+    setExpenseError(null);
     if (event) {
       setSplitAmongIds(event.participants.map((p) => p.id));
       setPaidById(selectedParticipantId || event.participants[0]?.id || "");
@@ -156,20 +194,21 @@ export function EventPage() {
     e.preventDefault();
     if (!event) return;
     setError(null);
+    setExpenseError(null);
 
     const amountCents = parseAmountToCents(amountInput);
     if (!description.trim() || !amountCents) {
-      setError("Informe uma descrição e um valor válido maior que zero.");
+      setExpenseError("Informe uma descrição e um valor válido maior que zero.");
       return;
     }
     if (splitAmongIds.length === 0) {
-      setError("Selecione pelo menos uma pessoa no rateio.");
+      setExpenseError("Selecione pelo menos uma pessoa no rateio.");
       return;
     }
 
     const effectivePaidBy = isAdmin ? paidById : selectedParticipantId || paidById;
     if (!effectivePaidBy) {
-      setError("Selecione quem pagou a despesa.");
+      setExpenseError("Selecione quem pagou a despesa.");
       return;
     }
 
@@ -201,28 +240,37 @@ export function EventPage() {
       setEvent(res.event);
       cancelEditExpense();
     } catch (err) {
-      setError((err as Error).message);
+      setExpenseError((err as Error).message);
     } finally {
       setSavingExpense(false);
     }
   }
 
-  async function handleDeleteExpense(expense: Expense) {
+  function handleDeleteExpense(expense: Expense) {
     if (!event) return;
-    if (!window.confirm(`Apagar a despesa "${expense.description}"?`)) return;
+    setPendingDeleteExpense(expense);
+  }
+
+  async function confirmDeleteExpense() {
+    if (!event || !pendingDeleteExpense) return;
     setError(null);
+    setDeletingExpense(true);
     try {
       const res = await api.deleteExpense(
         event.id,
-        expense.id,
+        pendingDeleteExpense.id,
         isAdmin ? null : selectedParticipantId,
       );
       setEvent(res.event);
-      if (editingExpenseId === expense.id) {
+      if (editingExpenseId === pendingDeleteExpense.id) {
         cancelEditExpense();
       }
+      setPendingDeleteExpense(null);
     } catch (err) {
       setError((err as Error).message);
+      setPendingDeleteExpense(null);
+    } finally {
+      setDeletingExpense(false);
     }
   }
 
@@ -256,54 +304,112 @@ export function EventPage() {
     }
   }
 
-  async function handleAddParticipant(e: React.FormEvent) {
+  function openParticipantsDialog() {
+    if (!event) return;
+    setDraftParticipants(createDraftFromParticipants(event.participants));
+    setNewParticipantName("");
+    setNewParticipantPix("");
+    setParticipantError(null);
+    setShowAdminParticipants(true);
+  }
+
+  function closeParticipantsDialog() {
+    if (savingParticipants) return;
+    setShowAdminParticipants(false);
+    setParticipantError(null);
+    setPendingDeleteParticipant(null);
+  }
+
+  function handleAddDraftParticipant(e: React.FormEvent) {
     e.preventDefault();
-    if (!event || !newParticipantName.trim()) return;
-    setError(null);
-    try {
-      await api.addParticipant(event.id, newParticipantName.trim(), newParticipantPix.trim() || null);
-      setNewParticipantName("");
-      setNewParticipantPix("");
-      await loadData();
-    } catch (err) {
-      setError((err as Error).message);
+    setParticipantError(null);
+    const validation = validateNewDraftParticipant(draftParticipants, newParticipantName);
+    if (!validation.valid) {
+      setParticipantError(validation.error);
+      return;
     }
+
+    setDraftParticipants((prev) => [
+      ...prev,
+      {
+        clientKey: createClientKey(),
+        name: validation.name,
+        pixKey: newParticipantPix.trim(),
+      },
+    ]);
+    setNewParticipantName("");
+    setNewParticipantPix("");
   }
 
-  async function handleUpdatePix(pid: string, currentPix: string | null) {
+  function updateDraftParticipantField(
+    clientKey: string,
+    field: "name" | "pixKey",
+    value: string,
+  ) {
+    setParticipantError(null);
+    setDraftParticipants((prev) =>
+      prev.map((item) => (item.clientKey === clientKey ? { ...item, [field]: value } : item)),
+    );
+  }
+
+  function handleRemoveDraftParticipant(item: DraftParticipantItem) {
     if (!event) return;
-    const next = window.prompt("Nova chave Pix (deixe vazio para remover):", currentPix ?? "");
-    if (next === null) return;
-    try {
-      await api.updateParticipant(event.id, pid, { pixKey: next.trim() || null });
-      await loadData();
-    } catch (err) {
-      setError((err as Error).message);
+    setParticipantError(null);
+    if (item.id && getParticipantDeletionInfo(event.expenses, item.id).kind !== "none") {
+      setPendingDeleteParticipant({ clientKey: item.clientKey, id: item.id, name: item.name });
+      return;
     }
+    setDraftParticipants((prev) => prev.filter((p) => p.clientKey !== item.clientKey));
   }
 
-  function handleDeleteParticipant(pid: string, name: string) {
+  function confirmRemoveDraftParticipant() {
+    if (!pendingDeleteParticipant) return;
+    setDraftParticipants((prev) =>
+      prev.filter((p) => p.clientKey !== pendingDeleteParticipant.clientKey),
+    );
+    setPendingDeleteParticipant(null);
+  }
+
+  async function handleSaveParticipants() {
     if (!event) return;
-    setPendingDeleteParticipant({ id: pid, name });
-  }
+    setParticipantError(null);
 
-  async function confirmDeleteParticipant() {
-    if (!event || !pendingDeleteParticipant) return;
-    setError(null);
-    setDeletingParticipant(true);
+    const validation = validateParticipantDraft(draftParticipants);
+    if (!validation.valid) {
+      setParticipantError(validation.error);
+      return;
+    }
+
+    const { toDelete, toUpdate, toAdd } = diffParticipantDraft(
+      event.participants,
+      draftParticipants,
+    );
+
+    setSavingParticipants(true);
     try {
-      await api.deleteParticipant(event.id, pendingDeleteParticipant.id);
-      if (selectedParticipantId === pendingDeleteParticipant.id) {
-        localStorage.removeItem(storageKey(event.id));
-        setSelectedParticipantId(null);
+      for (const participant of toDelete) {
+        await api.deleteParticipant(event.id, participant.id);
+        if (selectedParticipantId === participant.id) {
+          localStorage.removeItem(storageKey(event.id));
+          setSelectedParticipantId(null);
+        }
       }
-      setPendingDeleteParticipant(null);
+      for (const participant of toUpdate) {
+        await api.updateParticipant(event.id, participant.id, {
+          name: participant.name,
+          pixKey: participant.pixKey,
+        });
+      }
+      for (const participant of toAdd) {
+        await api.addParticipant(event.id, participant.name, participant.pixKey);
+      }
+
+      setShowAdminParticipants(false);
       await loadData();
     } catch (err) {
-      setError((err as Error).message);
-      setPendingDeleteParticipant(null);
+      setParticipantError((err as Error).message);
     } finally {
-      setDeletingParticipant(false);
+      setSavingParticipants(false);
     }
   }
 
@@ -394,7 +500,7 @@ export function EventPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowAdminParticipants((v) => !v)}
+                  onClick={openParticipantsDialog}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                 >
                   <Settings className="h-3.5 w-3.5" />
@@ -468,66 +574,6 @@ export function EventPage() {
           </div>
         )}
 
-        {/* Painel rápido de participantes para o Admin */}
-        {isAdmin && showAdminParticipants && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-            <h2 className="text-base font-semibold text-slate-900">Gerenciar Participantes e Pix</h2>
-            <form onSubmit={handleAddParticipant} className="flex flex-wrap gap-2">
-              <input
-                type="text"
-                value={newParticipantName}
-                onChange={(e) => setNewParticipantName(e.target.value)}
-                placeholder="Nome"
-                className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                required
-              />
-              <input
-                type="text"
-                value={newParticipantPix}
-                onChange={(e) => setNewParticipantPix(e.target.value)}
-                placeholder="Chave Pix (opcional)"
-                className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <button
-                type="submit"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-emerald-700"
-              >
-                <UserPlus className="h-4 w-4" />
-                Adicionar
-              </button>
-            </form>
-
-            <ul className="divide-y divide-slate-100 text-sm">
-              {event.participants.map((p) => (
-                <li key={p.id} className="flex items-center justify-between gap-2 py-2">
-                  <div>
-                    <span className="font-medium text-slate-900">{p.name}</span>
-                    <span className="ml-2 text-xs text-slate-500">
-                      {p.pixKey ? `Pix: ${p.pixKey}` : "Sem Pix"}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleUpdatePix(p.id, p.pixKey)}
-                      className="text-xs font-medium text-emerald-700 hover:underline"
-                    >
-                      Editar Pix
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteParticipant(p.id, p.name)}
-                      className="text-xs text-rose-600 hover:underline"
-                    >
-                      Remover
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
         {/* Conteúdo do evento (visível apenas após identificação, ou para admin) */}
         {canViewDetails && (
           <>
@@ -561,124 +607,18 @@ export function EventPage() {
           </div>
         )}
 
-        {/* Formulário de despesa */}
+        {/* Ação principal de lançar despesa */}
         {canModifyExpenses ? (
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <h2 className="text-base font-semibold text-slate-900">
-              {editingExpenseId ? "Editar despesa" : "Lançar despesa"}
-            </h2>
-            <form onSubmit={handleSaveExpense} className="mt-4 space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="block text-xs font-medium text-slate-600">O que foi?</label>
-                  <input
-                    type="text"
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Ex: Picanha, Cerveja, Gelo"
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600">Valor (R$)</label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={amountInput}
-                    onChange={(e) => setAmountInput(e.target.value)}
-                    placeholder="Ex: 120,50"
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                    required
-                  />
-                </div>
-              </div>
-
-              {isAdmin && (
-                <div>
-                  <label className="block text-xs font-medium text-slate-600">Quem pagou?</label>
-                  <select
-                    value={paidById}
-                    onChange={(e) => setPaidById(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  >
-                    {event.participants.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div>
-                <div className="flex items-center justify-between">
-                  <label className="block text-xs font-medium text-slate-600">
-                    Quem entra nesse racha? ({splitAmongIds.length}/{event.participants.length})
-                  </label>
-                  <div className="flex gap-2 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setSplitAmongIds(event.participants.map((p) => p.id))}
-                      className="text-emerald-700 hover:underline"
-                    >
-                      Todos
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSplitAmongIds([])}
-                      className="text-slate-500 hover:underline"
-                    >
-                      Limpar
-                    </button>
-                  </div>
-                </div>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {event.participants.map((p) => {
-                    const checked = splitAmongIds.includes(p.id);
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => toggleSplitParticipant(p.id)}
-                        className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                          checked
-                            ? "border-emerald-500 bg-emerald-50 text-emerald-800"
-                            : "border-slate-200 bg-slate-50 text-slate-400 line-through"
-                        }`}
-                      >
-                        {p.name}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex gap-2">
-                <button
-                  type="submit"
-                  disabled={savingExpense}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
-                >
-                  <Plus className="h-4 w-4" />
-                  {savingExpense
-                    ? "Salvando..."
-                    : editingExpenseId
-                      ? "Salvar alterações"
-                      : "Adicionar gasto"}
-                </button>
-                {editingExpenseId && (
-                  <button
-                    type="button"
-                    onClick={cancelEditExpense}
-                    className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
-                  >
-                    Cancelar
-                  </button>
-                )}
-              </div>
-            </form>
-          </section>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={openNewExpenseDialog}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white shadow-xs hover:bg-emerald-700 sm:w-auto"
+            >
+              <Plus className="h-4 w-4" />
+              Lançar despesa
+            </button>
+          </div>
         ) : (
           event.status === "closed" && (
             <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
@@ -887,98 +827,333 @@ export function EventPage() {
         )}
       </div>
 
-      {pendingDeleteParticipant && (() => {
-        const deletionInfo = getParticipantDeletionInfo(
-          event.expenses,
-          pendingDeleteParticipant.id,
-        );
-        const isWarning = deletionInfo.kind === "has_expenses";
-        const isSplitOnly = deletionInfo.kind === "split_only";
+      <Dialog
+        open={isAdmin && showAdminParticipants}
+        onClose={closeParticipantsDialog}
+        title={`Gerenciar Participantes (${draftParticipants.length})`}
+        maxWidth="lg"
+        disableClose={savingParticipants}
+      >
+        <div className="space-y-4">
+          {participantError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+              {participantError}
+            </div>
+          )}
 
-        return (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 px-4"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-participant-title"
-          >
-            <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
-              <div className="flex items-start gap-3">
-                {isWarning && (
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700">
-                    <AlertTriangle className="h-5 w-5" />
-                  </div>
-                )}
-                <div className="flex-1">
-                  <h3
-                    id="delete-participant-title"
-                    className="text-base font-semibold text-slate-900"
-                  >
-                    Remover &ldquo;{pendingDeleteParticipant.name}&rdquo; do evento?
-                  </h3>
+          <form onSubmit={handleAddDraftParticipant} className="flex flex-col gap-2 sm:flex-row">
+            <input
+              type="text"
+              value={newParticipantName}
+              onChange={(e) => setNewParticipantName(e.target.value)}
+              placeholder="Novo participante"
+              className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+            />
+            <input
+              type="text"
+              value={newParticipantPix}
+              onChange={(e) => setNewParticipantPix(e.target.value)}
+              placeholder="Chave Pix (opcional)"
+              className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={savingParticipants}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+            >
+              <UserPlus className="h-4 w-4" />
+              Adicionar
+            </button>
+          </form>
 
-                  {isWarning ? (
-                    <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-                      <p className="font-medium">
-                        Atenção: esta pessoa possui {deletionInfo.paidCount} despesa(s) lançada(s)
-                        no próprio nome
-                        {deletionInfo.splitOnlyCount > 0
-                          ? ` e participa do rateio de ${deletionInfo.splitOnlyCount} outra(s) despesa(s)`
-                          : ""}
-                        .
-                      </p>
-                      <p className="mt-1 text-xs text-amber-800">
-                        Ao confirmar, todas as despesas pagas por &ldquo;
-                        {pendingDeleteParticipant.name}&rdquo; serão apagadas e o rateio do evento
-                        será recalculado.
-                      </p>
-                    </div>
-                  ) : isSplitOnly ? (
-                    <p className="mt-2 text-sm text-slate-600">
-                      &ldquo;{pendingDeleteParticipant.name}&rdquo; participa do rateio de{" "}
-                      <strong>{deletionInfo.splitOnlyCount}</strong> despesa(s). Deseja confirmar a
-                      remoção? O valor dessas despesas será redistribuído entre os demais
-                      participantes.
-                    </p>
-                  ) : (
-                    <p className="mt-2 text-sm text-slate-600">
-                      Essa pessoa não possui despesas nem rateios vinculados. Deseja remover do
-                      evento?
-                    </p>
-                  )}
+          <div className="space-y-2">
+            {draftParticipants.map((p) => (
+              <div
+                key={p.clientKey}
+                className="grid grid-cols-[1fr_auto] items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 sm:grid-cols-[1fr_1fr_auto]"
+              >
+                <input
+                  type="text"
+                  value={p.name}
+                  onChange={(e) => updateDraftParticipantField(p.clientKey, "name", e.target.value)}
+                  placeholder="Nome"
+                  className="min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-900 focus:border-emerald-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={savingParticipants}
+                  onClick={() => handleRemoveDraftParticipant(p)}
+                  className="shrink-0 rounded-lg border border-slate-200 bg-white p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50 sm:order-3"
+                  title={`Remover ${p.name || "participante"}`}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+                <input
+                  type="text"
+                  value={p.pixKey}
+                  onChange={(e) =>
+                    updateDraftParticipantField(p.clientKey, "pixKey", e.target.value)
+                  }
+                  placeholder="Chave Pix (opcional)"
+                  className="col-span-2 min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm focus:border-emerald-500 focus:outline-none sm:order-2 sm:col-span-1"
+                />
+              </div>
+            ))}
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+            <button
+              type="button"
+              disabled={savingParticipants}
+              onClick={closeParticipantsDialog}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={savingParticipants}
+              onClick={() => void handleSaveParticipants()}
+              className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {savingParticipants ? "Salvando..." : "Salvar participantes"}
+            </button>
+          </div>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={expenseDialogOpen}
+        onClose={cancelEditExpense}
+        title={editingExpenseId ? "Editar despesa" : "Lançar despesa"}
+        maxWidth="lg"
+        disableClose={savingExpense}
+      >
+        {expenseError && (
+          <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+            {expenseError}
+          </div>
+        )}
+
+        <form onSubmit={handleSaveExpense} className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600">O que foi?</label>
+                  <input
+                    type="text"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Ex: Picanha, Cerveja, Gelo"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                    autoFocus
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600">Valor (R$)</label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={amountInput}
+                    onChange={(e) => setAmountInput(e.target.value)}
+                    placeholder="Ex: 120,50"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                    required
+                  />
                 </div>
               </div>
 
-              <div className="mt-5 flex justify-end gap-2">
+              {isAdmin && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-600">Quem pagou?</label>
+                  <select
+                    value={paidById}
+                    onChange={(e) => setPaidById(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  >
+                    {event.participants.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-medium text-slate-600">
+                    Quem entra nesse racha? ({splitAmongIds.length}/{event.participants.length})
+                  </label>
+                  <div className="flex gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setSplitAmongIds(event.participants.map((p) => p.id))}
+                      className="text-emerald-700 hover:underline"
+                    >
+                      Todos
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSplitAmongIds([])}
+                      className="text-slate-500 hover:underline"
+                    >
+                      Limpar
+                    </button>
+                  </div>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {event.participants.map((p) => {
+                    const checked = splitAmongIds.includes(p.id);
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => toggleSplitParticipant(p.id)}
+                        className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                          checked
+                            ? "border-emerald-500 bg-emerald-50 text-emerald-800"
+                            : "border-slate-200 bg-slate-50 text-slate-400 line-through"
+                        }`}
+                      >
+                        {p.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  disabled={deletingParticipant}
-                  onClick={() => setPendingDeleteParticipant(null)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  disabled={savingExpense}
+                  onClick={cancelEditExpense}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
                 >
                   Cancelar
                 </button>
                 <button
-                  type="button"
-                  disabled={deletingParticipant}
-                  onClick={() => void confirmDeleteParticipant()}
-                  className={`rounded-xl px-4 py-2 text-sm font-medium text-white disabled:opacity-50 ${
-                    isWarning
-                      ? "bg-rose-600 hover:bg-rose-700"
-                      : "bg-slate-900 hover:bg-slate-800"
-                  }`}
+                  type="submit"
+                  disabled={savingExpense}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
                 >
-                  {deletingParticipant
-                    ? "Removendo..."
-                    : isWarning
-                      ? "Remover mesmo assim"
-                      : "Confirmar remoção"}
+                  <Plus className="h-4 w-4" />
+                  {savingExpense
+                    ? "Salvando..."
+                    : editingExpenseId
+                      ? "Salvar alterações"
+                      : "Adicionar gasto"}
                 </button>
               </div>
+            </form>
+      </Dialog>
+
+      {(() => {
+        const deletionInfo =
+          pendingDeleteParticipant?.id
+            ? getParticipantDeletionInfo(event.expenses, pendingDeleteParticipant.id)
+            : null;
+        const isWarning = deletionInfo?.kind === "has_expenses";
+        const isSplitOnly = deletionInfo?.kind === "split_only";
+
+        return (
+          <Dialog
+            open={Boolean(pendingDeleteParticipant)}
+            onClose={() => setPendingDeleteParticipant(null)}
+            title={
+              pendingDeleteParticipant
+                ? `Remover "${pendingDeleteParticipant.name}" do evento?`
+                : ""
+            }
+            icon={
+              isWarning ? (
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+                  <AlertTriangle className="h-4 w-4" />
+                </span>
+              ) : undefined
+            }
+          >
+            {isWarning && deletionInfo ? (
+              <div className="space-y-2 text-sm text-slate-600">
+                <p>
+                  <strong className="text-slate-900">Atenção:</strong> esta pessoa possui{" "}
+                  <strong>{deletionInfo.paidCount}</strong> despesa(s) lançada(s) no próprio nome
+                  {deletionInfo.splitOnlyCount > 0
+                    ? ` e participa do rateio de ${deletionInfo.splitOnlyCount} outra(s) despesa(s)`
+                    : ""}
+                  .
+                </p>
+                <p>
+                  Ao salvar os participantes, todas as despesas pagas por &ldquo;
+                  {pendingDeleteParticipant?.name}&rdquo; serão apagadas e o rateio do evento será
+                  recalculado.
+                </p>
+              </div>
+            ) : isSplitOnly && deletionInfo ? (
+              <p className="text-sm text-slate-600">
+                &ldquo;{pendingDeleteParticipant?.name}&rdquo; participa do rateio de{" "}
+                <strong>{deletionInfo.splitOnlyCount}</strong> despesa(s). Ao salvar os
+                participantes, o valor dessas despesas será redistribuído entre os demais.
+              </p>
+            ) : (
+              <p className="text-sm text-slate-600">
+                Essa pessoa não possui despesas nem rateios vinculados. Deseja remover do evento?
+              </p>
+            )}
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingDeleteParticipant(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={confirmRemoveDraftParticipant}
+                className={`rounded-xl px-4 py-2 text-sm font-medium text-white ${
+                  isWarning
+                    ? "bg-rose-600 hover:bg-rose-700"
+                    : "bg-slate-900 hover:bg-slate-800"
+                }`}
+              >
+                {isWarning ? "Remover mesmo assim" : "Confirmar remoção"}
+              </button>
             </div>
-          </div>
+          </Dialog>
         );
       })()}
+
+      <Dialog
+        open={Boolean(pendingDeleteExpense)}
+        onClose={() => setPendingDeleteExpense(null)}
+        title={pendingDeleteExpense ? `Apagar "${pendingDeleteExpense.description}"?` : ""}
+        disableClose={deletingExpense}
+      >
+        <p className="text-sm text-slate-600">
+          Tem certeza que deseja apagar esta despesa? O rateio e os saldos do evento serão
+          recalculados.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            disabled={deletingExpense}
+            onClick={() => setPendingDeleteExpense(null)}
+            className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            disabled={deletingExpense}
+            onClick={() => void confirmDeleteExpense()}
+            className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-medium text-white hover:bg-rose-700 disabled:opacity-50"
+          >
+            {deletingExpense ? "Apagando..." : "Apagar despesa"}
+          </button>
+        </div>
+      </Dialog>
     </div>
   );
 }
