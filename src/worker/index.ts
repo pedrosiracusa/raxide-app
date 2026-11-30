@@ -24,6 +24,7 @@ type AppVariables = {
 export const app = new Hono<{ Bindings: Bindings; Variables: AppVariables }>();
 
 app.use("/api/*", async (c, next) => {
+  c.header("X-Robots-Tag", "noindex, nofollow, noarchive");
   await c.env.DB.prepare("PRAGMA foreign_keys = ON").run();
   const token = getCookie(c, SESSION_COOKIE_NAME);
   if (token && c.env.SESSION_SECRET && c.env.ADMIN_EMAIL) {
