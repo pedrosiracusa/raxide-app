@@ -232,4 +232,22 @@ describe("calculateEventSummary", () => {
       amountCents: 1000,
     });
   });
+
+  it("distribui centavos de resto de forma justa entre múltiplas despesas", () => {
+    const participants = Array.from({ length: 15 }, (_, idx) =>
+      makeParticipant(`p${String(idx + 1).padStart(2, "0")}`, `Pessoa ${idx + 1}`),
+    );
+    const allIds = participants.map((p) => p.id);
+
+    // 700 + 700 + 70 = 1470 reais divididos igualmente por 15 -> R$ 98,00 exatos para todos
+    const expenses = [
+      makeExpense("e1", "p01", 70000, allIds, "Aluguel 1"),
+      makeExpense("e2", "p02", 70000, allIds, "Aluguel 2"),
+      makeExpense("e3", "p03", 7000, allIds, "Taxa"),
+    ];
+
+    const summary = calculateEventSummary(participants, expenses);
+    expect(summary.totalSpentCents).toBe(147000);
+    expect(summary.balances.every((b) => b.totalOwedCents === 9800)).toBe(true);
+  });
 });

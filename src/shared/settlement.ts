@@ -31,8 +31,13 @@ export function calculateEventSummary(
   }
 
   let totalSpentCents = 0;
+  const extraCentCount = new Map<string, number>();
 
-  for (const expense of expenses) {
+  const orderedExpenses = [...expenses].sort(
+    (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+  );
+
+  for (const expense of orderedExpenses) {
     if (expense.amountCents <= 0) {
       throw new Error(`Despesa ${expense.id} possui valor inválido: ${expense.amountCents}`);
     }
@@ -47,8 +52,11 @@ export function calculateEventSummary(
       throw new Error(`Despesa ${expense.id} não possui participantes válidos no rateio`);
     }
 
-    // Ordenação determinística garante que restos de divisão sejam sempre atribuídos igualmente
-    uniqueSplitIds.sort((a, b) => a.localeCompare(b));
+    // Prioriza quem recebeu menos centavos de resto até agora, desempatando por id
+    uniqueSplitIds.sort((a, b) => {
+      const diff = (extraCentCount.get(a) ?? 0) - (extraCentCount.get(b) ?? 0);
+      return diff !== 0 ? diff : a.localeCompare(b);
+    });
 
     totalSpentCents += expense.amountCents;
     paidMap.set(expense.paidById, (paidMap.get(expense.paidById) ?? 0) + expense.amountCents);
@@ -59,8 +67,11 @@ export function calculateEventSummary(
 
     for (let i = 0; i < count; i++) {
       const pid = uniqueSplitIds[i];
-      const share = baseShare + (i < remainder ? 1 : 0);
-      owedMap.set(pid, (owedMap.get(pid) ?? 0) + share);
+      const extra = i < remainder ? 1 : 0;
+      if (extra > 0) {
+        extraCentCount.set(pid, (extraCentCount.get(pid) ?? 0) + 1);
+      }
+      owedMap.set(pid, (owedMap.get(pid) ?? 0) + baseShare + extra);
     }
   }
 
