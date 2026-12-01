@@ -3,6 +3,7 @@ import {
   canToggleTransferPaid,
   canViewEventDetails,
   canViewSettlement,
+  filterExpensesForTab,
   formatUserPaymentTargets,
   sortTransfersForUser,
 } from "./eventPermissions";
@@ -124,5 +125,47 @@ describe("canViewSettlement", () => {
   it("exibe fechamento e resumo para admin a qualquer momento", () => {
     expect(canViewSettlement({ isAdmin: true, status: "open" })).toBe(true);
     expect(canViewSettlement({ isAdmin: true, status: "closed" })).toBe(true);
+  });
+});
+
+describe("filterExpensesForTab", () => {
+  const expenses = [
+    {
+      id: "e1",
+      eventId: "evt-1",
+      paidById: "p1",
+      description: "Carne",
+      amountCents: 10000,
+      createdAt: "2026-11-30T12:00:00.000Z",
+      splitAmongIds: ["p2"],
+    },
+    {
+      id: "e2",
+      eventId: "evt-1",
+      paidById: "p2",
+      description: "Cerveja",
+      amountCents: 6000,
+      createdAt: "2026-11-30T12:05:00.000Z",
+      splitAmongIds: ["p1", "p2"],
+    },
+    {
+      id: "e3",
+      eventId: "evt-1",
+      paidById: "p2",
+      description: "Suco",
+      amountCents: 2000,
+      createdAt: "2026-11-30T12:10:00.000Z",
+      splitAmongIds: ["p2", "p3"],
+    },
+  ];
+
+  it("na aba 'mine' mostra apenas despesas pagas pelo participante selecionado", () => {
+    const mine = filterExpensesForTab(expenses, "mine", "p1");
+    expect(mine.map((e) => e.id)).toEqual(["e1"]);
+  });
+
+  it("na aba 'all' ou sem participante selecionado retorna todas as despesas", () => {
+    expect(filterExpensesForTab(expenses, "all", "p1")).toHaveLength(3);
+    expect(filterExpensesForTab(expenses, "mine", null)).toHaveLength(3);
   });
 });

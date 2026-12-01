@@ -1,4 +1,4 @@
-import type { EventStatus, Transfer } from "../shared/types";
+import type { EventStatus, Expense, Transfer } from "../shared/types";
 
 /**
  * Define se os detalhes do evento (gastos, fechamento e resumo) podem ser exibidos.
@@ -87,4 +87,18 @@ export function formatUserPaymentTargets(
   const parts = userPayments.map((t) => `${formatCurrency(t.amountCents)} para ${t.toName}`);
   const last = parts.pop()!;
   return ` (${parts.join(", ")} e ${last})`;
+}
+
+export type ExpenseTab = "mine" | "all";
+
+/**
+ * Filtra as despesas conforme a aba selecionada ("mine" exibe apenas despesas pagas pelo participante).
+ */
+export function filterExpensesForTab(
+  expenses: Expense[],
+  tab: ExpenseTab,
+  selectedParticipantId: string | null,
+): Expense[] {
+  if (tab === "all" || !selectedParticipantId) return expenses;
+  return expenses.filter((e) => e.paidById === selectedParticipantId);
 }

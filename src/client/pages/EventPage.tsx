@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   Check,
   CheckCircle2,
@@ -10,9 +11,8 @@ import {
   LockOpen,
   Pencil,
   Plus,
-  Settings,
   Trash2,
-  UserCheck,
+  UserCog,
   UserPlus,
 } from "lucide-react";
 import type { EventDetail, Expense, Transfer } from "../../shared/types";
@@ -23,6 +23,8 @@ import {
   canToggleTransferPaid,
   canViewEventDetails,
   canViewSettlement,
+  type ExpenseTab,
+  filterExpensesForTab,
   formatUserPaymentTargets,
   sortTransfersForUser,
 } from "../eventPermissions";
@@ -84,6 +86,7 @@ export function EventPage() {
   const [editEventError, setEditEventError] = useState<string | null>(null);
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [expenseTab, setExpenseTab] = useState<ExpenseTab>("mine");
 
   const loadData = useCallback(async () => {
     if (!eventId) return;
@@ -507,81 +510,56 @@ export function EventPage() {
   const showSettlement = canViewSettlement({ isAdmin, status: event.status });
 
   return (
-    <div className="min-h-screen bg-slate-50 px-4 py-6 pb-16">
-      <div className="mx-auto max-w-2xl space-y-6">
-        {/* Cabeçalho */}
-        <header className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-2xl font-bold text-slate-900">{event.title}</h1>
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                    event.status === "open"
-                      ? "bg-emerald-100 text-emerald-800"
-                      : "bg-slate-200 text-slate-700"
-                  }`}
-                >
-                  {event.status === "open" ? "Aberto" : "Encerrado"}
-                </span>
-              </div>
-              {event.description && (
-                <p className="mt-1.5 text-sm text-slate-600 whitespace-pre-line">
-                  {event.description}
-                </p>
-              )}
-              <p className="mt-1 text-sm text-slate-500">
-                {canViewDetails ? (
-                  <>
-                    {event.participants.length} pessoas · Total gasto:{" "}
-                    <strong className="text-slate-800">
-                      {formatCents(event.summary.totalSpentCents)}
-                    </strong>
-                  </>
-                ) : (
-                  "Identifique-se abaixo para visualizar os gastos e o fechamento do evento."
-                )}
-              </p>
-            </div>
+    <div className="min-h-screen bg-slate-50 pb-16">
+      {/* Cabeçalho estilo faixa superior (inspirado no Nubank) */}
+      <header className="bg-emerald-600 text-white shadow-sm">
+        <div className="mx-auto max-w-2xl px-4 pt-4 pb-6 space-y-4">
+          {/* Barra superior: Voltar à esquerda | Ações Admin à direita */}
+          <div className="flex items-center justify-between gap-3">
+            <Link
+              to={isAdmin ? "/admin" : "/"}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-white/25"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Voltar
+            </Link>
 
             {isAdmin && (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5">
                 <button
                   type="button"
                   onClick={handleToggleEventStatus}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+                  title={event.status === "open" ? "Encerrar evento" : "Reabrir evento"}
+                  aria-label={event.status === "open" ? "Encerrar evento" : "Reabrir evento"}
                 >
                   {event.status === "open" ? (
-                    <>
-                      <Lock className="h-3.5 w-3.5" />
-                      Encerrar
-                    </>
+                    <LockOpen className="h-4 w-4" />
                   ) : (
-                    <>
-                      <LockOpen className="h-3.5 w-3.5" />
-                      Reabrir
-                    </>
+                    <Lock className="h-4 w-4" />
                   )}
                 </button>
                 <button
                   type="button"
                   onClick={openEditEventDialog}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+                  title="Editar evento"
+                  aria-label="Editar evento"
                 >
-                  <Pencil className="h-3.5 w-3.5" />
-                  Editar
+                  <Pencil className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
                   onClick={openParticipantsDialog}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+                  title="Gerenciar participantes"
+                  aria-label="Gerenciar participantes"
                 >
-                  <Settings className="h-3.5 w-3.5" />
-                  Participantes
+                  <UserCog className="h-4 w-4" />
                 </button>
                 <Link
                   to="/admin"
-                  className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+                  className="rounded-full bg-white/20 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/30"
                 >
                   Admin
                 </Link>
@@ -589,57 +567,79 @@ export function EventPage() {
             )}
           </div>
 
-          {/* Barra de identidade */}
-          <div className="mt-4 border-t border-slate-100 pt-4">
-            {currentParticipant && !choosingIdentity ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span className="inline-flex items-center gap-1.5 text-slate-700">
-                  <UserCheck className="h-4 w-4 text-emerald-600" />
-                  Você está como: <strong className="text-slate-900">{currentParticipant.name}</strong>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setChoosingIdentity(true)}
-                  className="text-xs font-medium text-emerald-700 hover:underline"
-                >
-                  Trocar de pessoa
-                </button>
-              </div>
-            ) : (
-              <div>
-                <p className="text-sm font-medium text-slate-800">Quem é você neste evento?</p>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Seu nome fica salvo neste navegador para você cadastrar seus gastos.
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {event.participants.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => selectIdentity(p.id)}
-                      className={`rounded-xl border px-3.5 py-2 text-sm font-medium transition ${
-                        selectedParticipantId === p.id
-                          ? "border-emerald-600 bg-emerald-50 text-emerald-800"
-                          : "border-slate-200 bg-slate-50 text-slate-700 hover:border-emerald-400 hover:bg-white"
-                      }`}
-                    >
-                      {p.name}
-                    </button>
-                  ))}
-                </div>
-                {choosingIdentity && (
-                  <button
-                    type="button"
-                    onClick={() => setChoosingIdentity(false)}
-                    className="mt-2 text-xs text-slate-500 hover:underline"
-                  >
-                    Cancelar
-                  </button>
-                )}
-              </div>
+          {/* Título, status, descrição e total do evento */}
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-bold tracking-tight text-white">{event.title}</h1>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                  event.status === "open"
+                    ? "bg-white/20 text-white"
+                    : "bg-slate-900/30 text-emerald-50"
+                }`}
+              >
+                {event.status === "open" ? "Aberto" : "Encerrado"}
+              </span>
+            </div>
+            {event.description && (
+              <p className="mt-1.5 whitespace-pre-line text-sm text-emerald-50">
+                {event.description}
+              </p>
             )}
+            <p className="mt-1.5 text-sm text-emerald-100">
+              {canViewDetails ? (
+                <>
+                  {event.participants.length} pessoas · Total gasto:{" "}
+                  <strong className="font-semibold text-white">
+                    {formatCents(event.summary.totalSpentCents)}
+                  </strong>
+                </>
+              ) : (
+                "Identifique-se abaixo para visualizar os gastos e o fechamento."
+              )}
+            </p>
           </div>
-        </header>
+        </div>
+      </header>
+
+      {/* Subheader de identidade */}
+      <div className="border-b border-slate-200 bg-white">
+        <div className="mx-auto max-w-2xl px-4 py-3">
+          {currentParticipant ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
+              <span>
+                Participando como{" "}
+                <strong className="font-semibold text-slate-900">{currentParticipant.name}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setChoosingIdentity(true)}
+                className="text-xs font-medium text-emerald-700 hover:underline"
+              >
+                Sou outra pessoa
+              </button>
+            </div>
+          ) : (
+            <div>
+              <p className="text-sm font-medium text-slate-800">Quem é você neste evento?</p>
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                {event.participants.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => selectIdentity(p.id)}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:border-emerald-400 hover:bg-white"
+                  >
+                    {p.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="mx-auto max-w-2xl space-y-6 px-4 pt-6">
 
         {error && (
           <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
@@ -701,15 +701,58 @@ export function EventPage() {
         )}
 
         {/* Lista de despesas */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-          <h2 className="text-lg font-semibold text-slate-900">
-            Despesas ({event.expenses.length})
-          </h2>
-          {event.expenses.length === 0 ? (
-            <p className="text-sm text-slate-500">Nenhuma despesa lançada ainda.</p>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {event.expenses.map((expense) => {
+        {(() => {
+          const activeTab: ExpenseTab = selectedParticipantId ? expenseTab : "all";
+          const myExpensesCount = selectedParticipantId
+            ? filterExpensesForTab(event.expenses, "mine", selectedParticipantId).length
+            : 0;
+          const visibleExpenses = filterExpensesForTab(
+            event.expenses,
+            activeTab,
+            selectedParticipantId,
+          );
+
+          return (
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-semibold text-slate-900">Despesas</h2>
+                {selectedParticipantId && (
+                  <div className="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-medium">
+                    <button
+                      type="button"
+                      onClick={() => setExpenseTab("mine")}
+                      className={`rounded-lg px-3 py-1.5 transition ${
+                        activeTab === "mine"
+                          ? "bg-white text-slate-900 shadow-2xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Minhas despesas ({myExpensesCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setExpenseTab("all")}
+                      className={`rounded-lg px-3 py-1.5 transition ${
+                        activeTab === "all"
+                          ? "bg-white text-slate-900 shadow-2xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Todas as despesas ({event.expenses.length})
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {visibleExpenses.length === 0 ? (
+                <p className="text-sm text-slate-500">
+                  {activeTab === "mine"
+                    ? "Você ainda não pagou nenhuma despesa."
+                    : "Nenhuma despesa lançada ainda."}
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {visibleExpenses.map((expense) => {
                 const payer = participantMap.get(expense.paidById);
                 const isAll = expense.splitAmongIds.length === event.participants.length;
                 const splitNames = expense.splitAmongIds
@@ -756,11 +799,13 @@ export function EventPage() {
                       )}
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          );
+        })()}
 
         {/* Fechamento e Resumo por pessoa (visível após fechar, ou sempre para o admin) */}
         {showSettlement && (
@@ -916,6 +961,41 @@ export function EventPage() {
           </>
         )}
       </div>
+
+      <Dialog
+        open={choosingIdentity}
+        onClose={() => setChoosingIdentity(false)}
+        title="Quem é você neste evento?"
+      >
+        <p className="text-xs text-slate-500">
+          Seu nome fica salvo neste navegador para você cadastrar seus gastos.
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {event.participants.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => selectIdentity(p.id)}
+              className={`rounded-xl border px-3.5 py-2 text-sm font-medium transition ${
+                selectedParticipantId === p.id
+                  ? "border-emerald-600 bg-emerald-50 text-emerald-800"
+                  : "border-slate-200 bg-slate-50 text-slate-700 hover:border-emerald-400 hover:bg-white"
+              }`}
+            >
+              {p.name}
+            </button>
+          ))}
+        </div>
+        <div className="mt-5 flex justify-end">
+          <button
+            type="button"
+            onClick={() => setChoosingIdentity(false)}
+            className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Cancelar
+          </button>
+        </div>
+      </Dialog>
 
       <Dialog
         open={isAdmin && editEventDialogOpen}
