@@ -1,18 +1,65 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Receipt, ShieldCheck, Users } from "lucide-react";
+import type { AdminEventListItem } from "../../shared/types";
+import { api } from "../api";
+import { EventList } from "../components/EventList";
+import { getSavedEventIds, pruneMissingSavedEvents } from "../savedEvents";
 
 export function HomePage() {
+  const [events, setEvents] = useState<AdminEventListItem[]>([]);
+  const [loadingEvents, setLoadingEvents] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadSavedEvents() {
+      const ids = getSavedEventIds(localStorage);
+      if (ids.length === 0) {
+        setLoadingEvents(false);
+        return;
+      }
+
+      try {
+        const res = await api.lookupEvents(ids);
+        if (cancelled) return;
+        setEvents(res.events);
+        pruneMissingSavedEvents(
+          localStorage,
+          res.events.map((e) => e.id),
+        );
+      } catch {
+        // Mantém a tela inicial utilizável mesmo se a busca falhar
+      } finally {
+        if (!cancelled) setLoadingEvents(false);
+      }
+    }
+
+    void loadSavedEvents();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
-    <div className="min-h-screen bg-gradient-to-b from-emerald-50 via-white to-slate-50 px-4 py-16">
-      <div className="mx-auto max-w-xl text-center">
-        <div className="mx-auto mb-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-sm">
-          <Receipt className="h-7 w-7" />
+    <div className="min-h-screen bg-gradient-to-b from-emerald-50 via-white to-slate-50 px-4 py-12">
+      <div className="mx-auto max-w-2xl">
+        <div className="text-center">
+          <div className="mx-auto mb-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-sm">
+            <Receipt className="h-7 w-7" />
+          </div>
+          <h1 className="text-4xl font-bold tracking-tight text-slate-900">Raxide</h1>
+          <p className="mt-3 text-base text-slate-600">
+            Racha simples de churrasco, pizza e rolês com os amigos. Sem cadastro para quem
+            participa, com fechamento automático e o menor número de Pix possível.
+          </p>
         </div>
-        <h1 className="text-4xl font-bold tracking-tight text-slate-900">Raxide</h1>
-        <p className="mt-3 text-base text-slate-600">
-          Racha simples de churrasco, pizza e rolês com os amigos. Sem cadastro para quem participa,
-          com fechamento automático e o menor número de Pix possível.
-        </p>
+
+        {!loadingEvents && events.length > 0 && (
+          <section className="mt-8 space-y-3">
+            <h2 className="text-lg font-semibold text-slate-900">Meus rachas</h2>
+            <EventList events={events} isAdmin={false} />
+          </section>
+        )}
 
         <div className="mt-8 grid gap-4 text-left sm:grid-cols-2">
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
@@ -32,7 +79,7 @@ export function HomePage() {
           </div>
         </div>
 
-        <div className="mt-10">
+        <div className="mt-10 text-center">
           <Link
             to="/admin"
             className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-3 text-sm font-medium text-white shadow-sm transition hover:bg-slate-800"

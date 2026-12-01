@@ -6,23 +6,31 @@ Permite que o administrador crie e gerencie eventos, controle o estado aberto ou
 
 ## ADDED Requirements
 
-### Requirement: Criação de evento pelo administrador
-O sistema SHALL permitir que o administrador autenticado crie um evento informando título e lista inicial de participantes, gerando um identificador único de alta entropia não enumerável.
+### Requirement: Criação e edição de evento pelo administrador
+O sistema SHALL permitir que o administrador autenticado crie um evento informando título, descrição opcional (até 250 caracteres) e lista inicial de participantes, gere um identificador único de alta entropia não enumerável e edite título e descrição na página do evento.
 
 #### Scenario: Evento criado com sucesso
-- **WHEN** o administrador envia um título válido e ao menos um participante
+- **WHEN** o administrador envia um título válido, descrição opcional de até 250 caracteres e ao menos um participante
 - **THEN** o sistema MUST persistir o evento com status `open`, gerar um identificador único longo (mínimo 120 bits de entropia) e retornar a URL compartilhável do evento
 
-#### Scenario: Tentativa de criar evento sem título, sem participantes ou com nomes duplicados
-- **WHEN** o administrador envia um título vazio, lista de participantes vazia ou participantes com nomes repetidos (case-insensitive)
+#### Scenario: Tentativa de criar ou editar evento com dados inválidos
+- **WHEN** o administrador envia título vazio, descrição com mais de 250 caracteres, lista de participantes vazia (na criação) ou participantes com nomes repetidos (case-insensitive)
 - **THEN** o sistema MUST rejeitar a requisição com status HTTP 400
+
+#### Scenario: Edição de título e descrição do evento
+- **WHEN** o administrador altera o título ou a descrição (até 250 caracteres) pela página de detalhamento do evento
+- **THEN** o sistema MUST atualizar os metadados do evento e retorná-los na consulta pública e administrativa
 
 ### Requirement: Listagem e exclusão de eventos pelo administrador
 O sistema SHALL permitir que o administrador liste todos os seus eventos e exclua eventos antigos junto com seus dados vinculados.
 
 #### Scenario: Listagem de eventos no painel admin
 - **WHEN** o administrador acessa o painel administrativo autenticado
-- **THEN** o sistema MUST retornar os eventos ordenados do mais recente para o mais antigo com título, status, data de criação e link de compartilhamento
+- **THEN** o sistema MUST retornar os eventos ordenados do mais recente para o mais antigo com título, descrição, status, data de criação e link de compartilhamento, permitindo abrir o evento ao clicar no card
+
+#### Scenario: Listagem de rachas do participante na página inicial
+- **WHEN** um visitante abre a página inicial `/` em um navegador onde já se identificou em um ou mais eventos
+- **THEN** o sistema MUST consultar `POST /api/events/lookup` com os IDs salvos no `localStorage`, exibir os cards existentes na seção "Meus rachas" (sem ações administrativas) e remover do `localStorage` os IDs de eventos que não existam mais
 
 #### Scenario: Exclusão de evento pelo administrador
 - **WHEN** o administrador solicita a exclusão de um evento existente

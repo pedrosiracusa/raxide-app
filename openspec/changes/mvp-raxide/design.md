@@ -33,7 +33,7 @@ Restrições principais:
 
 ### 2. Banco de dados Cloudflare D1 (SQLite) com 5 tabelas
 - **Decisão**: Schema relacional simples com valores monetários sempre em `INTEGER` (`amount_cents`):
-  - `events (id TEXT PK, title TEXT, status TEXT, created_at TEXT)`
+  - `events (id TEXT PK, title TEXT, description TEXT, status TEXT, created_at TEXT)`
   - `participants (id TEXT PK, event_id TEXT FK, name TEXT, pix_key TEXT)`
   - `expenses (id TEXT PK, event_id TEXT FK, paid_by_id TEXT FK, description TEXT, amount_cents INTEGER, created_at TEXT, split_all INTEGER DEFAULT 0)`
   - `expense_participants (expense_id TEXT FK, participant_id TEXT FK, PK(expense_id, participant_id))`
@@ -59,8 +59,9 @@ Restrições principais:
   2. **Minimização de transferências**: Calcula `net = totalPaid - totalOwed` para cada participante. Separa devedores (`net < 0`) e credores (`net > 0`), ordenados por maior valor absoluto (com desempate determinístico por `id`), casando `min(|debt|, credit)` iterativamente até zerar todos os saldos.
 - **Rationale**: Garante invariante `sum(net) === 0`, no máximo `N - 1` transferências, distribuição justa de centavos de resto entre múltiplos gastos e resultado 100% reproduzível entre backend e testes unitários.
 
-### 6. UI com Dialog Compartilhado e Proteção contra Indexação
-- **Dialogs**: Toda entrada de dados (criar evento, lançar/editar despesa, gerenciar participantes em rascunho, editar Pix) e confirmações de exclusão usam o componente compartilhado `src/client/components/ui/Dialog.tsx` com travamento de rolagem do fundo.
+### 6. UI com Dialog Compartilhado, Listagem Reutilizável e Proteção contra Indexação
+- **Dialogs**: Toda entrada de dados (criar/editar evento, lançar/editar despesa, gerenciar participantes em rascunho) e confirmações de exclusão usam o componente compartilhado `src/client/components/ui/Dialog.tsx` com travamento de rolagem do fundo.
+- **Listagem de Eventos (`EventList` + `Meus rachas`)**: O componente `src/client/components/EventList.tsx` é compartilhado entre o painel admin e a página inicial (`HomePage`), abrindo o evento ao clicar no card. Na `HomePage`, IDs de eventos em que o participante já se identificou (`localStorage`) são consultados via `POST /api/events/lookup` (máximo 30 IDs), limpando automaticamente IDs excluídos.
 - **Não-indexação (`noindex`)**: `index.html`, `public/_headers` e o middleware `/api/*` do Worker enviam `noindex, nofollow, noarchive` (sem bloqueio em `robots.txt` para permitir desindexação pelo Googlebot).
 
 ## Risks / Trade-offs

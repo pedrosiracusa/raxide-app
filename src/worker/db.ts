@@ -17,33 +17,30 @@ export function generateShortId(): string {
   return crypto.randomUUID();
 }
 
-export async function listAdminEvents(db: D1Database): Promise<AdminEventListItem[]> {
-  const { results } = await db
-    .prepare(
-      `SELECT
-         e.id,
-         e.title,
-         e.description,
-         e.status,
-         e.created_at,
-         (SELECT COUNT(*) FROM participants p WHERE p.event_id = e.id) AS participant_count,
-         (SELECT COUNT(*) FROM expenses ex WHERE ex.event_id = e.id) AS expense_count,
-         (SELECT COALESCE(SUM(ex.amount_cents), 0) FROM expenses ex WHERE ex.event_id = e.id) AS total_spent_cents
-       FROM events e
-       ORDER BY e.created_at DESC`,
-    )
-    .all<{
-      id: string;
-      title: string;
-      description: string | null;
-      status: EventStatus;
-      created_at: string;
-      participant_count: number;
-      expense_count: number;
-      total_spent_cents: number;
-    }>();
+interface AdminEventRow {
+  id: string;
+  title: string;
+  description: string | null;
+  status: EventStatus;
+  created_at: string;
+  participant_count: number;
+  expense_count: number;
+  total_spent_cents: number;
+}
 
-  return results.map((row) => ({
+const ADMIN_EVENT_SELECT = `SELECT
+  e.id,
+  e.title,
+  e.description,
+  e.status,
+  e.created_at,
+  (SELECT COUNT(*) FROM participants p WHERE p.event_id = e.id) AS participant_count,
+  (SELECT COUNT(*) FROM expenses ex WHERE ex.event_id = e.id) AS expense_count,
+  (SELECT COALESCE(SUM(ex.amount_cents), 0) FROM expenses ex WHERE ex.event_id = e.id) AS total_spent_cents
+FROM events e`;
+
+function mapAdminEventRow(row: AdminEventRow): AdminEventListItem {
+  return {
     id: row.id,
     title: row.title,
     description: row.description ?? null,
@@ -52,7 +49,34 @@ export async function listAdminEvents(db: D1Database): Promise<AdminEventListIte
     participantCount: Number(row.participant_count),
     expenseCount: Number(row.expense_count),
     totalSpentCents: Number(row.total_spent_cents),
-  }));
+  };
+}
+
+export async function listAdminEvents(db: D1Database): Promise<AdminEventListItem[]> {
+  const { results } = await db
+    .prepare(`${ADMIN_EVENT_SELECT} ORDER BY e.created_at DESC`)
+    .all<AdminEventRow>();
+
+  return results.map(mapAdminEventRow);
+}
+
+export async function listEventsByIds(
+  db: D1Database,
+  eventIds: string[],
+): Promise<AdminEventListItem[]> {
+  const uniqueIds = Array.from(new Set(eventIds.map((id) => id.trim()).filter(Boolean))).slice(
+    0,
+    30,
+  );
+  if (uniqueIds.length === 0) return [];
+
+  const placeholders = uniqueIds.map(() => "?").join(", ");
+  const { results } = await db
+    .prepare(`${ADMIN_EVENT_SELECT} WHERE e.id IN (${placeholders}) ORDER BY e.created_at DESC`)
+    .bind(...uniqueIds)
+    .all<AdminEventRow>();
+
+  return results.map(mapAdminEventRow);
 }
 
 export async function getEventDetail(db: D1Database, eventId: string): Promise<EventDetail | null> {

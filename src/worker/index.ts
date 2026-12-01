@@ -14,6 +14,7 @@ import {
   generateShortId,
   getEventDetail,
   listAdminEvents,
+  listEventsByIds,
 } from "./db";
 import type { Bindings } from "./env";
 
@@ -363,6 +364,15 @@ app.delete("/api/admin/events/:eventId/participants/:participantId", async (c) =
 });
 
 // Rotas públicas do evento (acessadas pelo link longo)
+app.post("/api/events/lookup", async (c) => {
+  const body = await c.req.json<{ eventIds?: unknown }>().catch(() => ({ eventIds: [] }));
+  const rawIds = Array.isArray(body.eventIds)
+    ? body.eventIds.filter((id): id is string => typeof id === "string")
+    : [];
+  const events = await listEventsByIds(c.env.DB, rawIds);
+  return c.json({ events });
+});
+
 app.get("/api/events/:eventId", async (c) => {
   const eventId = c.req.param("eventId");
   const detail = await getEventDetail(c.env.DB, eventId);

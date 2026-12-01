@@ -37,10 +37,9 @@ import {
   validateNewDraftParticipant,
   validateParticipantDraft,
 } from "../participantDraft";
+import { eventParticipantStorageKey, recordSavedEventId } from "../savedEvents";
 
-function storageKey(eventId: string) {
-  return `raxide:event:${eventId}:participantId`;
-}
+const storageKey = eventParticipantStorageKey;
 
 export function EventPage() {
   const { eventId = "" } = useParams();
@@ -99,6 +98,7 @@ export function EventPage() {
       const exists = savedId && evRes.event.participants.some((p) => p.id === savedId);
       if (exists) {
         setSelectedParticipantId(savedId);
+        recordSavedEventId(localStorage, eventId);
       } else {
         localStorage.removeItem(storageKey(eventId));
         setSelectedParticipantId(null);
@@ -143,6 +143,7 @@ export function EventPage() {
 
   function selectIdentity(pid: string) {
     localStorage.setItem(storageKey(eventId), pid);
+    recordSavedEventId(localStorage, eventId);
     setSelectedParticipantId(pid);
     setChoosingIdentity(false);
     if (!editingExpenseId) {

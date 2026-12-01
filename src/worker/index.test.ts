@@ -73,6 +73,31 @@ function createMockD1() {
       return { results: events.filter((e) => e.id === params[0]), success: true };
     }
 
+    if (
+      normalized.startsWith(
+        "SELECT e.id, e.title, e.description, e.status, e.created_at,",
+      ) &&
+      normalized.includes("WHERE e.id IN (")
+    ) {
+      const idSet = new Set(params.map(String));
+      const matched = events
+        .filter((e) => idSet.has(e.id))
+        .sort((a, b) => b.created_at.localeCompare(a.created_at))
+        .map((e) => ({
+          id: e.id,
+          title: e.title,
+          description: e.description,
+          status: e.status,
+          created_at: e.created_at,
+          participant_count: participants.filter((p) => p.event_id === e.id).length,
+          expense_count: expenses.filter((ex) => ex.event_id === e.id).length,
+          total_spent_cents: expenses
+            .filter((ex) => ex.event_id === e.id)
+            .reduce((sum, ex) => sum + ex.amount_cents, 0),
+        }));
+      return { results: matched, success: true };
+    }
+
     if (normalized === "UPDATE events SET title = ?, description = ? WHERE id = ?") {
       const ev = events.find((e) => e.id === params[2]);
       if (!ev) {
@@ -832,5 +857,22 @@ describe("Worker API - rateio automático e seleção de pagador pelo admin", ()
       title: "Churrasco Atualizado",
       description: "Chácara 12h",
     });
+  });
+
+  it("retorna apenas eventos existentes no lookup público por IDs", async () => {
+    const { env } = await createAdminEnv();
+
+    const res = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/events/lookup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ eventIds: ["evt-1", "inexistente", "evt-1"] }),
+      }),
+      env,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { events: Array<{ id: string; title: string }> };
+    expect(body.events).toHaveLength(1);
+    expect(body.events[0]).toMatchObject({ id: "evt-1", title: "Churrasco" });
   });
 });

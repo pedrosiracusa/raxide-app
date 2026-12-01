@@ -111,6 +111,12 @@ export const api = {
       method: "DELETE",
     }),
 
+  lookupEvents: (eventIds: string[]) =>
+    request<{ events: AdminEventListItem[] }>("/api/events/lookup", {
+      method: "POST",
+      body: JSON.stringify({ eventIds }),
+    }),
+
   getEvent: (eventId: string) => request<{ event: EventDetail }>(`/api/events/${eventId}`),
 
   createExpense: (
