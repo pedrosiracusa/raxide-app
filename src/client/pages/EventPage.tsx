@@ -11,6 +11,7 @@ import {
   LockOpen,
   Pencil,
   Plus,
+  Share2,
   Trash2,
   UserCog,
   UserPlus,
@@ -126,6 +127,15 @@ export function EventPage() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (!event) return;
+    const prevTitle = document.title;
+    document.title = `Raxide - ${event.title}`;
+    return () => {
+      document.title = prevTitle;
+    };
+  }, [event]);
 
   // Sincroniza defaults do formulário quando evento ou identidade mudam
   useEffect(() => {
@@ -634,6 +644,19 @@ export function EventPage() {
 
             {isAdmin && (
               <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => copyText(`${window.location.origin}/e/${event.id}`, "event-link")}
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+                  title={copiedKey === "event-link" ? "Link copiado!" : "Copiar link do evento"}
+                  aria-label="Copiar link do evento"
+                >
+                  {copiedKey === "event-link" ? (
+                    <Check className="h-4 w-4" />
+                  ) : (
+                    <Share2 className="h-4 w-4" />
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={handleToggleEventStatus}

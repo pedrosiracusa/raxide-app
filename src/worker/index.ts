@@ -17,6 +17,7 @@ import {
   listEventsByIds,
 } from "./db";
 import type { Bindings } from "./env";
+import { injectEventMetaTags } from "./html";
 
 type AppVariables = {
   adminEmail: string | null;
@@ -701,6 +702,34 @@ app.delete("/api/events/:eventId/settlements/paid", async (c) => {
     return c.json({ error: "Evento não encontrado" }, 404);
   }
   return c.json({ event: detail });
+});
+
+app.get("/e/:eventId", async (c) => {
+  if (!c.env.ASSETS) {
+    return c.json({ error: "Not found" }, 404);
+  }
+
+  const assetUrl = new URL("/index.html", c.req.url);
+  const assetRes = await c.env.ASSETS.fetch(new Request(assetUrl.toString()));
+  if (!assetRes.ok) {
+    return assetRes;
+  }
+
+  const eventId = c.req.param("eventId");
+  const event = await c.env.DB.prepare("SELECT title, description FROM events WHERE id = ?")
+    .bind(eventId)
+    .first<{ title: string; description: string | null }>();
+
+  if (!event) {
+    return assetRes;
+  }
+
+  const html = await assetRes.text();
+  const updatedHtml = injectEventMetaTags(html, event, c.req.url);
+  const headers = new Headers(assetRes.headers);
+  headers.set("Content-Type", "text/html; charset=utf-8");
+  headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+  return new Response(updatedHtml, { status: 200, headers });
 });
 
 app.all("*", (c) => {

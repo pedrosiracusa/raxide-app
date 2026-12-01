@@ -407,6 +407,15 @@ function createMockD1() {
       return { results: [], success: true, meta: { changes: 1 } };
     }
 
+    if (normalized === "SELECT title, description FROM events WHERE id = ?") {
+      return {
+        results: events
+          .filter((e) => e.id === params[0])
+          .map((e) => ({ title: e.title, description: e.description })),
+        success: true,
+      };
+    }
+
     throw new Error(`Query não suportada no mock D1: ${normalized}`);
   }
 
@@ -977,5 +986,40 @@ describe("Worker API - rateio automático e seleção de pagador pelo admin", ()
       env,
     );
     expect(closedRes.status).toBe(403);
+  });
+
+  it("injeta título e meta tags Open Graph com o nome do evento em GET /e/:eventId", async () => {
+    const { env, cookie } = await createAdminEnv();
+    const baseHtml = `<!doctype html><html><head><title>Raxide — Racha simples entre amigos</title></head><body><div id="root"></div></body></html>`;
+    const envWithAssets = {
+      ...env,
+      ASSETS: {
+        fetch: async () =>
+          new Response(baseHtml, {
+            status: 200,
+            headers: { "Content-Type": "text/html; charset=utf-8" },
+          }),
+      } as unknown as Fetcher,
+    };
+
+    await app.fetch(
+      new Request("http://127.0.0.1:8787/api/admin/events/evt-1", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ title: "Churrasco & <Pizza>", description: "Sábado 19h" }),
+      }),
+      envWithAssets,
+    );
+
+    const res = await app.fetch(
+      new Request("https://raxide.casa199.com.br/e/evt-1"),
+      envWithAssets,
+    );
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain("<title>Raxide - Churrasco &amp; &lt;Pizza&gt;</title>");
+    expect(html).toContain('<meta property="og:title" content="Raxide - Churrasco &amp; &lt;Pizza&gt;" />');
+    expect(html).toContain('<meta property="og:description" content="Sábado 19h" />');
+    expect(html).toContain('<meta property="og:url" content="https://raxide.casa199.com.br/e/evt-1" />');
   });
 });
