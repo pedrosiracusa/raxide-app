@@ -1,4 +1,4 @@
-import { Check, Copy, Lock, LockOpen, Trash2 } from "lucide-react";
+import { Check, Copy, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import type { AdminEventListItem } from "../../shared/types";
 import { formatCents, formatDateShort } from "../format";
@@ -105,17 +105,7 @@ export function EventList({
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                   title={ev.status === "open" ? "Encerrar evento" : "Reabrir evento"}
                 >
-                  {ev.status === "open" ? (
-                    <>
-                      <Lock className="h-3.5 w-3.5" />
-                      Encerrar
-                    </>
-                  ) : (
-                    <>
-                      <LockOpen className="h-3.5 w-3.5" />
-                      Reabrir
-                    </>
-                  )}
+                  {ev.status === "open" ? "Encerrar" : "Reabrir"}
                 </button>
               )}
 
