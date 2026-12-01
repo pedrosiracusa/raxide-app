@@ -4,6 +4,7 @@ import {
   canViewEventDetails,
   canViewSettlement,
   filterExpensesForTab,
+  filterTransfersForTab,
   formatUserPaymentTargets,
   sortTransfersForUser,
 } from "./eventPermissions";
@@ -167,5 +168,27 @@ describe("filterExpensesForTab", () => {
   it("na aba 'all' ou sem participante selecionado retorna todas as despesas", () => {
     expect(filterExpensesForTab(expenses, "all", "p1")).toHaveLength(3);
     expect(filterExpensesForTab(expenses, "mine", null)).toHaveLength(3);
+  });
+});
+
+describe("filterTransfersForTab", () => {
+  const transfers = [
+    { fromId: "p1", toId: "p2", amountCents: 1000 },
+    { fromId: "p3", toId: "p1", amountCents: 2000 },
+    { fromId: "p2", toId: "p3", amountCents: 3000 },
+  ];
+
+  it("filtra corretamente 'paying', 'receiving' e 'all'", () => {
+    expect(filterTransfersForTab(transfers, "paying", "p1")).toEqual([
+      { fromId: "p1", toId: "p2", amountCents: 1000 },
+    ]);
+    expect(filterTransfersForTab(transfers, "receiving", "p1")).toEqual([
+      { fromId: "p3", toId: "p1", amountCents: 2000 },
+    ]);
+    expect(filterTransfersForTab(transfers, "all", "p1")).toHaveLength(3);
+  });
+
+  it("retorna todas quando não há participante selecionado", () => {
+    expect(filterTransfersForTab(transfers, "paying", null)).toHaveLength(3);
   });
 });

@@ -25,7 +25,9 @@ import {
   canViewSettlement,
   type ExpenseTab,
   filterExpensesForTab,
+  filterTransfersForTab,
   formatUserPaymentTargets,
+  type SettlementTab,
   sortTransfersForUser,
 } from "../eventPermissions";
 import { resolveDefaultPaidById } from "../expenseFormDefaults";
@@ -87,6 +89,7 @@ export function EventPage() {
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [expenseTab, setExpenseTab] = useState<ExpenseTab>("mine");
+  const [settlementTab, setSettlementTab] = useState<SettlementTab>("paying");
 
   const loadData = useCallback(async () => {
     if (!eventId) return;
@@ -811,20 +814,86 @@ export function EventPage() {
         {showSettlement && (
           <>
             {/* Fechamento / Transferências */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-lg font-semibold text-slate-900">Fechamento (quem paga quem)</h2>
-                <CopyWhatsAppButton
-                  event={event}
-                  copied={copiedKey === "whatsapp-settlement"}
-                  onCopy={(text) => void copyText(text, "whatsapp-settlement")}
-                />
-              </div>
-              {event.summary.transfers.length === 0 ? (
-                <p className="text-sm text-slate-500">Nenhuma transferência pendente no momento.</p>
-              ) : (
-                <div className="space-y-2.5">
-                  {sortTransfersForUser(event.summary.transfers, selectedParticipantId).map((t) => {
+            {(() => {
+              const sortedTransfers = sortTransfersForUser(
+                event.summary.transfers,
+                selectedParticipantId,
+              );
+              const activeSettlementTab: SettlementTab = selectedParticipantId
+                ? settlementTab
+                : "all";
+              const payingCount = selectedParticipantId
+                ? filterTransfersForTab(sortedTransfers, "paying", selectedParticipantId).length
+                : 0;
+              const receivingCount = selectedParticipantId
+                ? filterTransfersForTab(sortedTransfers, "receiving", selectedParticipantId).length
+                : 0;
+              const visibleTransfers = filterTransfersForTab(
+                sortedTransfers,
+                activeSettlementTab,
+                selectedParticipantId,
+              );
+
+              return (
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-lg font-semibold text-slate-900">Fechamento</h2>
+                    <CopyWhatsAppButton
+                      event={event}
+                      copied={copiedKey === "whatsapp-settlement"}
+                      onCopy={(text) => void copyText(text, "whatsapp-settlement")}
+                    />
+                  </div>
+
+                  {selectedParticipantId && sortedTransfers.length > 0 && (
+                    <div className="grid w-full grid-cols-3 rounded-xl bg-slate-100 p-1 text-[11px] font-medium sm:inline-flex sm:w-auto sm:text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setSettlementTab("paying")}
+                        className={`whitespace-nowrap rounded-lg px-2 py-1.5 text-center transition sm:px-3 ${
+                          activeSettlementTab === "paying"
+                            ? "bg-white text-slate-900 shadow-2xs"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        Eu pago ({payingCount})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSettlementTab("receiving")}
+                        className={`whitespace-nowrap rounded-lg px-2 py-1.5 text-center transition sm:px-3 ${
+                          activeSettlementTab === "receiving"
+                            ? "bg-white text-slate-900 shadow-2xs"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        Me pagam ({receivingCount})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSettlementTab("all")}
+                        className={`whitespace-nowrap rounded-lg px-2 py-1.5 text-center transition sm:px-3 ${
+                          activeSettlementTab === "all"
+                            ? "bg-white text-slate-900 shadow-2xs"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        Todos ({sortedTransfers.length})
+                      </button>
+                    </div>
+                  )}
+
+                  {visibleTransfers.length === 0 ? (
+                    <p className="text-sm text-slate-500">
+                      {activeSettlementTab === "paying"
+                        ? "Você não precisa pagar ninguém."
+                        : activeSettlementTab === "receiving"
+                          ? "Ninguém precisa pagar você."
+                          : "Nenhuma transferência pendente no momento."}
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {visibleTransfers.map((t) => {
                     const key = `${t.fromId}-${t.toId}-${t.amountCents}`;
                     const isUserPaying =
                       Boolean(selectedParticipantId) && t.fromId === selectedParticipantId;
@@ -912,9 +981,11 @@ export function EventPage() {
                       </div>
                     );
                   })}
-                </div>
-              )}
-            </section>
+                    </div>
+                  )}
+                </section>
+              );
+            })()}
 
             {/* Tabela de saldos */}
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">

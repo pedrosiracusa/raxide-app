@@ -6,7 +6,23 @@ import { api } from "../api";
 import { EventList } from "../components/EventList";
 import { getSavedEventIds, pruneMissingSavedEvents } from "../savedEvents";
 
+const SLOGANS = [
+  "Dividir para conquistar.",
+  "Churrasco no balcão, Pix na mão.",
+  "Do carvão à saideira, tudo dividido sem canseira.",
+  "Quem bebeu água também entra no rateio? Aqui não.",
+  "Amizade boa é amizade com Pix em dia.",
+  "Menos matemática no guardanapo, mais picanha.",
+  "Não é calote, é só esperar o fechamento.",
+  "A conta fecha antes da ressaca chegar.",
+  "Ninguém sai no prejuízo (nem quem levou o gelo).",
+  "Fechamento rápido, amizade longa.",
+  "Chega de 'depois eu te mando o Pix'.",
+  "Dividindo os custos, multiplicando o rolê.",
+];
+
 export function HomePage() {
+  const [slogan] = useState(() => SLOGANS[Math.floor(Math.random() * SLOGANS.length)]);
   const [events, setEvents] = useState<AdminEventListItem[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(true);
 
@@ -50,9 +66,7 @@ export function HomePage() {
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">Raxide</h1>
           </div>
-          <p className="mt-2.5 text-sm text-slate-600">
-            Divida churrascos, pizzas e rolês com os amigos sem cadastro.
-          </p>
+          <p className="mt-2.5 text-sm text-slate-600">{slogan}</p>
         </header>
 
         {!loadingEvents && events.length > 0 ? (

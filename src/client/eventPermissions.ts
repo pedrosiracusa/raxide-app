@@ -102,3 +102,20 @@ export function filterExpensesForTab(
   if (tab === "all" || !selectedParticipantId) return expenses;
   return expenses.filter((e) => e.paidById === selectedParticipantId);
 }
+
+export type SettlementTab = "paying" | "receiving" | "all";
+
+/**
+ * Filtra as transferências do fechamento conforme a aba selecionada.
+ */
+export function filterTransfersForTab<T extends Pick<Transfer, "fromId" | "toId">>(
+  transfers: T[],
+  tab: SettlementTab,
+  selectedParticipantId: string | null,
+): T[] {
+  if (tab === "all" || !selectedParticipantId) return transfers;
+  if (tab === "paying") {
+    return transfers.filter((t) => t.fromId === selectedParticipantId);
+  }
+  return transfers.filter((t) => t.toId === selectedParticipantId);
+}
