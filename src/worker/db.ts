@@ -23,6 +23,7 @@ export async function listAdminEvents(db: D1Database): Promise<AdminEventListIte
       `SELECT
          e.id,
          e.title,
+         e.description,
          e.status,
          e.created_at,
          (SELECT COUNT(*) FROM participants p WHERE p.event_id = e.id) AS participant_count,
@@ -34,6 +35,7 @@ export async function listAdminEvents(db: D1Database): Promise<AdminEventListIte
     .all<{
       id: string;
       title: string;
+      description: string | null;
       status: EventStatus;
       created_at: string;
       participant_count: number;
@@ -44,6 +46,7 @@ export async function listAdminEvents(db: D1Database): Promise<AdminEventListIte
   return results.map((row) => ({
     id: row.id,
     title: row.title,
+    description: row.description ?? null,
     status: row.status,
     createdAt: row.created_at,
     participantCount: Number(row.participant_count),
@@ -54,9 +57,15 @@ export async function listAdminEvents(db: D1Database): Promise<AdminEventListIte
 
 export async function getEventDetail(db: D1Database, eventId: string): Promise<EventDetail | null> {
   const eventRow = await db
-    .prepare("SELECT id, title, status, created_at FROM events WHERE id = ?")
+    .prepare("SELECT id, title, description, status, created_at FROM events WHERE id = ?")
     .bind(eventId)
-    .first<{ id: string; title: string; status: EventStatus; created_at: string }>();
+    .first<{
+      id: string;
+      title: string;
+      description: string | null;
+      status: EventStatus;
+      created_at: string;
+    }>();
 
   if (!eventRow) return null;
 
@@ -140,6 +149,7 @@ export async function getEventDetail(db: D1Database, eventId: string): Promise<E
   return {
     id: eventRow.id,
     title: eventRow.title,
+    description: eventRow.description ?? null,
     status: eventRow.status,
     createdAt: eventRow.created_at,
     participants,

@@ -139,10 +139,15 @@ app.get("/api/admin/events", async (c) => {
 app.post("/api/admin/events", async (c) => {
   const body = await c.req.json<{
     title?: string;
+    description?: string | null;
     participants?: Array<{ name?: string; pixKey?: string | null }>;
   }>();
 
   const title = body.title?.trim() ?? "";
+  const description = body.description?.trim() || null;
+  if (description && description.length > 250) {
+    return c.json({ error: "Descrição do evento deve ter no máximo 250 caracteres" }, 400);
+  }
   const rawParticipants = Array.isArray(body.participants) ? body.participants : [];
   const validParticipants = rawParticipants
     .map((p) => ({
@@ -171,8 +176,9 @@ app.post("/api/admin/events", async (c) => {
   const createdAt = new Date().toISOString();
 
   const statements: D1PreparedStatement[] = [
-    c.env.DB.prepare("INSERT INTO events (id, title, status, created_at) VALUES (?, ?, 'open', ?)")
-      .bind(eventId, title, createdAt),
+    c.env.DB.prepare(
+      "INSERT INTO events (id, title, description, status, created_at) VALUES (?, ?, ?, 'open', ?)",
+    ).bind(eventId, title, description, createdAt),
     ...validParticipants.map((p) =>
       c.env.DB.prepare("INSERT INTO participants (id, event_id, name, pix_key) VALUES (?, ?, ?, ?)")
         .bind(generateShortId(), eventId, p.name, p.pixKey),
@@ -182,6 +188,31 @@ app.post("/api/admin/events", async (c) => {
   await c.env.DB.batch(statements);
   const detail = await getEventDetail(c.env.DB, eventId);
   return c.json({ event: detail }, 201);
+});
+
+app.patch("/api/admin/events/:eventId", async (c) => {
+  const eventId = c.req.param("eventId");
+  const body = await c.req.json<{ title?: string; description?: string | null }>();
+
+  const title = body.title?.trim() ?? "";
+  if (!title) {
+    return c.json({ error: "Título do evento é obrigatório" }, 400);
+  }
+
+  const description = body.description?.trim() || null;
+  if (description && description.length > 250) {
+    return c.json({ error: "Descrição do evento deve ter no máximo 250 caracteres" }, 400);
+  }
+
+  const res = await c.env.DB.prepare("UPDATE events SET title = ?, description = ? WHERE id = ?")
+    .bind(title, description, eventId)
+    .run();
+
+  if (res.meta.changes === 0) {
+    return c.json({ error: "Evento não encontrado" }, 404);
+  }
+
+  return c.json({ event: { id: eventId, title, description } });
 });
 
 app.patch("/api/admin/events/:eventId/status", async (c) => {

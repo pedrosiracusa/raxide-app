@@ -7,6 +7,7 @@ import app from "./index";
 interface EventRow {
   id: string;
   title: string;
+  description: string | null;
   status: "open" | "closed";
   created_at: string;
 }
@@ -38,7 +39,13 @@ interface ExpenseParticipantRow {
  */
 function createMockD1() {
   const events: EventRow[] = [
-    { id: "evt-1", title: "Churrasco", status: "open", created_at: "2026-11-30T12:00:00.000Z" },
+    {
+      id: "evt-1",
+      title: "Churrasco",
+      description: null,
+      status: "open",
+      created_at: "2026-11-30T12:00:00.000Z",
+    },
   ];
   const participants: ParticipantRow[] = [
     { id: "p1", event_id: "evt-1", name: "Pedro", pix_key: null },
@@ -62,8 +69,32 @@ function createMockD1() {
       return { results: [], success: true };
     }
 
-    if (normalized === "SELECT id, title, status, created_at FROM events WHERE id = ?") {
+    if (normalized === "SELECT id, title, description, status, created_at FROM events WHERE id = ?") {
       return { results: events.filter((e) => e.id === params[0]), success: true };
+    }
+
+    if (normalized === "UPDATE events SET title = ?, description = ? WHERE id = ?") {
+      const ev = events.find((e) => e.id === params[2]);
+      if (!ev) {
+        return { results: [], success: true, meta: { changes: 0 } };
+      }
+      ev.title = String(params[0]);
+      ev.description = (params[1] as string | null) ?? null;
+      return { results: [], success: true, meta: { changes: 1 } };
+    }
+
+    if (
+      normalized ===
+      "INSERT INTO events (id, title, description, status, created_at) VALUES (?, ?, ?, 'open', ?)"
+    ) {
+      events.push({
+        id: String(params[0]),
+        title: String(params[1]),
+        description: (params[2] as string | null) ?? null,
+        status: "open",
+        created_at: String(params[3]),
+      });
+      return { results: [], success: true };
     }
 
     if (normalized === "SELECT id, status FROM events WHERE id = ?") {
@@ -714,5 +745,92 @@ describe("Worker API - rateio automático e seleção de pagador pelo admin", ()
       env,
     );
     expect(adminUnmarkRes.status).toBe(200);
+  });
+
+  it("aceita descrição de até 250 caracteres e rejeita acima de 250 na criação de evento", async () => {
+    const { env, cookie } = await createAdminEnv();
+
+    const tooLongRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/admin/events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({
+          title: "Festa",
+          description: "a".repeat(251),
+          participants: [{ name: "Pedro" }],
+        }),
+      }),
+      env,
+    );
+    expect(tooLongRes.status).toBe(400);
+
+    const validDesc = "a".repeat(250);
+    const validRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/admin/events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({
+          title: "Festa",
+          description: validDesc,
+          participants: [{ name: "Pedro" }],
+        }),
+      }),
+      env,
+    );
+    expect(validRes.status).toBe(201);
+    const { event } = (await validRes.json()) as { event: EventDetail };
+    expect(event.description).toBe(validDesc);
+  });
+
+  it("permite editar título e descrição do evento validando limite de 250 caracteres", async () => {
+    const { env, cookie } = await createAdminEnv();
+
+    const emptyTitleRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/admin/events/evt-1", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ title: "   ", description: "Nova desc" }),
+      }),
+      env,
+    );
+    expect(emptyTitleRes.status).toBe(400);
+
+    const tooLongRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/admin/events/evt-1", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ title: "Novo nome", description: "x".repeat(251) }),
+      }),
+      env,
+    );
+    expect(tooLongRes.status).toBe(400);
+
+    const notFoundRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/admin/events/nao-existe", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ title: "Novo nome", description: "Ok" }),
+      }),
+      env,
+    );
+    expect(notFoundRes.status).toBe(404);
+
+    const okRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/admin/events/evt-1", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ title: "Churrasco Atualizado", description: "Chácara 12h" }),
+      }),
+      env,
+    );
+    expect(okRes.status).toBe(200);
+    const body = (await okRes.json()) as {
+      event: { id: string; title: string; description: string | null };
+    };
+    expect(body.event).toEqual({
+      id: "evt-1",
+      title: "Churrasco Atualizado",
+      description: "Chácara 12h",
+    });
   });
 });

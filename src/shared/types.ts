@@ -55,6 +55,7 @@ export interface EventSummary {
 export interface EventDetail {
   id: string;
   title: string;
+  description: string | null;
   status: EventStatus;
   createdAt: string;
   participants: Participant[];
@@ -65,6 +66,7 @@ export interface EventDetail {
 export interface AdminEventListItem {
   id: string;
   title: string;
+  description: string | null;
   status: EventStatus;
   createdAt: string;
   participantCount: number;

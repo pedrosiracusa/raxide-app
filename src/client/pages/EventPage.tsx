@@ -78,6 +78,11 @@ export function EventPage() {
   } | null>(null);
   const [pendingDeleteExpense, setPendingDeleteExpense] = useState<Expense | null>(null);
   const [deletingExpense, setDeletingExpense] = useState(false);
+  const [editEventDialogOpen, setEditEventDialogOpen] = useState(false);
+  const [editEventTitle, setEditEventTitle] = useState("");
+  const [editEventDescription, setEditEventDescription] = useState("");
+  const [savingEventDetails, setSavingEventDetails] = useState(false);
+  const [editEventError, setEditEventError] = useState<string | null>(null);
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -295,6 +300,46 @@ export function EventPage() {
     }
   }
 
+  function openEditEventDialog() {
+    if (!event) return;
+    setEditEventTitle(event.title);
+    setEditEventDescription(event.description ?? "");
+    setEditEventError(null);
+    setEditEventDialogOpen(true);
+  }
+
+  async function handleSaveEventDetails(e: React.FormEvent) {
+    e.preventDefault();
+    if (!event) return;
+    setEditEventError(null);
+
+    const nextTitle = editEventTitle.trim();
+    if (!nextTitle) {
+      setEditEventError("Informe o título do evento.");
+      return;
+    }
+    if (editEventDescription.trim().length > 250) {
+      setEditEventError("A descrição deve ter no máximo 250 caracteres.");
+      return;
+    }
+
+    setSavingEventDetails(true);
+    try {
+      const res = await api.updateEvent(event.id, {
+        title: nextTitle,
+        description: editEventDescription,
+      });
+      setEvent((prev) =>
+        prev ? { ...prev, title: res.event.title, description: res.event.description } : prev,
+      );
+      setEditEventDialogOpen(false);
+    } catch (err) {
+      setEditEventError((err as Error).message);
+    } finally {
+      setSavingEventDetails(false);
+    }
+  }
+
   async function handleToggleEventStatus() {
     if (!event || !isAdmin) return;
     const nextStatus = event.status === "open" ? "closed" : "open";
@@ -479,6 +524,11 @@ export function EventPage() {
                   {event.status === "open" ? "Aberto" : "Encerrado"}
                 </span>
               </div>
+              {event.description && (
+                <p className="mt-1.5 text-sm text-slate-600 whitespace-pre-line">
+                  {event.description}
+                </p>
+              )}
               <p className="mt-1 text-sm text-slate-500">
                 {canViewDetails ? (
                   <>
@@ -511,6 +561,14 @@ export function EventPage() {
                       Reabrir
                     </>
                   )}
+                </button>
+                <button
+                  type="button"
+                  onClick={openEditEventDialog}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  Editar
                 </button>
                 <button
                   type="button"
@@ -857,6 +915,72 @@ export function EventPage() {
           </>
         )}
       </div>
+
+      <Dialog
+        open={isAdmin && editEventDialogOpen}
+        onClose={() => {
+          if (!savingEventDetails) setEditEventDialogOpen(false);
+        }}
+        title="Editar evento"
+        maxWidth="lg"
+        disableClose={savingEventDetails}
+      >
+        {editEventError && (
+          <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+            {editEventError}
+          </div>
+        )}
+
+        <form onSubmit={handleSaveEventDetails} className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700">Nome do evento</label>
+            <input
+              type="text"
+              value={editEventTitle}
+              onChange={(e) => setEditEventTitle(e.target.value)}
+              placeholder="Ex: Churrasco de Sábado"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+              autoFocus
+              required
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-sm font-medium text-slate-700">
+                Descrição (opcional)
+              </label>
+              <span className="text-xs text-slate-400">{editEventDescription.length}/250</span>
+            </div>
+            <textarea
+              value={editEventDescription}
+              onChange={(e) => setEditEventDescription(e.target.value)}
+              maxLength={250}
+              rows={2}
+              placeholder="Ex: Chácara do João, a partir das 12h"
+              className="mt-1 w-full resize-none rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              disabled={savingEventDetails}
+              onClick={() => setEditEventDialogOpen(false)}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={savingEventDetails}
+              className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {savingEventDetails ? "Salvando..." : "Salvar alterações"}
+            </button>
+          </div>
+        </form>
+      </Dialog>
 
       <Dialog
         open={isAdmin && showAdminParticipants}

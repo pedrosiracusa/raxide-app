@@ -1,22 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import {
-  AlertTriangle,
-  Check,
-  Copy,
-  ExternalLink,
-  Lock,
-  LockOpen,
-  LogOut,
-  Plus,
-  Trash2,
-  UserPlus,
-} from "lucide-react";
+import { AlertTriangle, LogOut, Plus, Trash2, UserPlus } from "lucide-react";
 import type { AdminEventListItem } from "../../shared/types";
 import { api } from "../api";
+import { EventList } from "../components/EventList";
 import { Dialog } from "../components/ui/Dialog";
 import { GoogleSignInButton } from "../components/GoogleSignInButton";
-import { formatCents, formatDateShort } from "../format";
 
 interface DraftParticipant {
   name: string;
@@ -33,6 +22,7 @@ export function AdminPage() {
 
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
   const [draftParticipants, setDraftParticipants] = useState<DraftParticipant[]>([
     { name: "", pixKey: "" },
     { name: "", pixKey: "" },
@@ -115,6 +105,7 @@ export function AdminPage() {
 
   function openCreateDialog() {
     setTitle("");
+    setDescription("");
     setDraftParticipants([
       { name: "", pixKey: "" },
       { name: "", pixKey: "" },
@@ -141,11 +132,16 @@ export function AdminPage() {
       setCreateError("Informe o título do evento e pelo menos um participante.");
       return;
     }
+    if (description.trim().length > 250) {
+      setCreateError("A descrição deve ter no máximo 250 caracteres.");
+      return;
+    }
 
     setCreating(true);
     try {
-      await api.createEvent(title.trim(), valid);
+      await api.createEvent(title.trim(), valid, description);
       setTitle("");
+      setDescription("");
       setDraftParticipants([
         { name: "", pixKey: "" },
         { name: "", pixKey: "" },
@@ -274,95 +270,15 @@ export function AdminPage() {
               Novo evento
             </button>
           </div>
-          {events.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
-              Nenhum evento criado ainda.
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {events.map((ev) => (
-                <div
-                  key={ev.id}
-                  className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:flex-row sm:items-center"
-                >
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="font-semibold text-slate-900">{ev.title}</h3>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                          ev.status === "open"
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-slate-200 text-slate-700"
-                        }`}
-                      >
-                        {ev.status === "open" ? "Aberto" : "Encerrado"}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {formatDateShort(ev.createdAt)} · {ev.participantCount} pessoas ·{" "}
-                      {ev.expenseCount} gastos · Total {formatCents(ev.totalSpentCents)}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => copyEventLink(ev.id)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                    >
-                      {copiedId === ev.id ? (
-                        <>
-                          <Check className="h-3.5 w-3.5 text-emerald-600" />
-                          Copiado!
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3.5 w-3.5" />
-                          Copiar link
-                        </>
-                      )}
-                    </button>
-
-                    <Link
-                      to={`/e/${ev.id}`}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      Abrir
-                    </Link>
-
-                    <button
-                      type="button"
-                      onClick={() => handleToggleStatus(ev)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                      title={ev.status === "open" ? "Encerrar evento" : "Reabrir evento"}
-                    >
-                      {ev.status === "open" ? (
-                        <>
-                          <Lock className="h-3.5 w-3.5" />
-                          Encerrar
-                        </>
-                      ) : (
-                        <>
-                          <LockOpen className="h-3.5 w-3.5" />
-                          Reabrir
-                        </>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteEvent(ev)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50"
-                      title="Apagar evento"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+          <EventList
+            events={events}
+            isAdmin
+            copiedId={copiedId}
+            onCopyLink={copyEventLink}
+            onToggleStatus={handleToggleStatus}
+            onDelete={handleDeleteEvent}
+            emptyMessage="Nenhum evento criado ainda."
+          />
         </section>
       </div>
 
@@ -390,6 +306,23 @@ export function AdminPage() {
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
               autoFocus
               required
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-sm font-medium text-slate-700">
+                Descrição (opcional)
+              </label>
+              <span className="text-xs text-slate-400">{description.length}/250</span>
+            </div>
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              maxLength={250}
+              rows={2}
+              placeholder="Ex: Chácara do João, a partir das 12h"
+              className="mt-1 w-full resize-none rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
             />
           </div>
 

@@ -54,11 +54,27 @@ export const api = {
 
   listAdminEvents: () => request<{ events: AdminEventListItem[] }>("/api/admin/events"),
 
-  createEvent: (title: string, participants: Array<{ name: string; pixKey?: string | null }>) =>
+  createEvent: (
+    title: string,
+    participants: Array<{ name: string; pixKey?: string | null }>,
+    description?: string | null,
+  ) =>
     request<{ event: EventDetail }>("/api/admin/events", {
       method: "POST",
-      body: JSON.stringify({ title, participants }),
+      body: JSON.stringify({ title, description: description?.trim() || null, participants }),
     }),
+
+  updateEvent: (eventId: string, payload: { title: string; description?: string | null }) =>
+    request<{ event: { id: string; title: string; description: string | null } }>(
+      `/api/admin/events/${eventId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          title: payload.title,
+          description: payload.description?.trim() || null,
+        }),
+      },
+    ),
 
   updateEventStatus: (eventId: string, status: EventStatus) =>
     request<{ id: string; status: EventStatus }>(`/api/admin/events/${eventId}/status`, {
