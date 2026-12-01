@@ -51,6 +51,17 @@ O sistema SHALL permitir que o administrador adicione, edite (nome e chave Pix o
 - **WHEN** o administrador confirma a remoção de um participante que possui despesas pagas ou rateios vinculados
 - **THEN** o sistema MUST exigir confirmação na UI (com alerta de warning quando houver despesas no próprio nome), remover as despesas pagas por ele, removê-lo dos rateios de terceiros (limpando despesas órfãs) e recalcular o resumo do evento
 
+### Requirement: Autocadastro de participante convidado
+O sistema SHALL permitir que um visitante não administrador cadastre seu próprio nome (e chave Pix opcional) ao acessar um evento com status `open` quando não encontrar seu nome na lista, selecionando-o automaticamente após o cadastro.
+
+#### Scenario: Autocadastro em evento aberto
+- **WHEN** um visitante envia nome (e opcionalmente chave Pix) pelo fluxo "+ Não estou na lista" / `POST /api/events/:eventId/participants` em um evento com status `open`
+- **THEN** o sistema MUST criar o participante, incluí-lo automaticamente nas despesas previamente marcadas para todos (`split_all = 1`), salvar sua identidade no `localStorage` e selecioná-lo imediatamente na interface
+
+#### Scenario: Bloqueio de nome duplicado ou evento encerrado no autocadastro
+- **WHEN** um visitante tenta se cadastrar com nome já existente no evento (case-insensitive) ou em um evento com status `closed`
+- **THEN** o sistema MUST rejeitar a requisição com status HTTP 409 (nome duplicado) ou HTTP 403 (evento encerrado)
+
 ### Requirement: Encerramento e reabertura de evento
 O sistema SHALL permitir que o administrador encerre (trave) um evento aberto e o reabra caso precise de ajustes.
 

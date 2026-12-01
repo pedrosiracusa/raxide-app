@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   AlertTriangle,
@@ -56,6 +56,13 @@ export function EventPage() {
     return eventId ? localStorage.getItem(storageKey(eventId)) : null;
   });
   const [choosingIdentity, setChoosingIdentity] = useState(false);
+
+  // Autocadastro de convidado quando não está na lista
+  const [selfJoinOpen, setSelfJoinOpen] = useState(false);
+  const [selfJoinName, setSelfJoinName] = useState("");
+  const [selfJoinPix, setSelfJoinPix] = useState("");
+  const [selfJoinError, setSelfJoinError] = useState<string | null>(null);
+  const [joiningEvent, setJoiningEvent] = useState(false);
 
   // Formulário de despesa (dialog novo ou edição)
   const [expenseDialogOpen, setExpenseDialogOpen] = useState(false);
@@ -152,9 +159,107 @@ export function EventPage() {
     recordSavedEventId(localStorage, eventId);
     setSelectedParticipantId(pid);
     setChoosingIdentity(false);
+    setSelfJoinOpen(false);
+    setSelfJoinError(null);
     if (!editingExpenseId) {
       setPaidById(pid);
     }
+  }
+
+  async function handleSelfJoin(e: FormEvent) {
+    e.preventDefault();
+    if (!eventId) return;
+    const trimmedName = selfJoinName.trim();
+    if (!trimmedName) {
+      setSelfJoinError("Informe seu nome para entrar no evento.");
+      return;
+    }
+
+    setJoiningEvent(true);
+    setSelfJoinError(null);
+    try {
+      const res = await api.joinEvent(eventId, trimmedName, selfJoinPix.trim() || null);
+      selectIdentity(res.participant.id);
+      setSelfJoinName("");
+      setSelfJoinPix("");
+      await loadData();
+    } catch (err) {
+      setSelfJoinError((err as Error).message);
+    } finally {
+      setJoiningEvent(false);
+    }
+  }
+
+  function renderSelfJoinSection() {
+    if (!event || event.status !== "open") return null;
+
+    if (!selfJoinOpen) {
+      return (
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={() => {
+              setSelfJoinOpen(true);
+              setSelfJoinError(null);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-emerald-400 bg-emerald-50/70 px-3.5 py-2 text-sm font-medium text-emerald-800 transition hover:border-emerald-500 hover:bg-emerald-50"
+          >
+            <UserPlus className="h-4 w-4" />
+            Não estou na lista
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <form
+        onSubmit={handleSelfJoin}
+        className="mt-3 space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3"
+      >
+        <p className="text-xs text-slate-600">
+          Confira se seu nome já não está na lista acima com outro apelido antes de cadastrar.
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <input
+            type="text"
+            value={selfJoinName}
+            onChange={(e) => setSelfJoinName(e.target.value)}
+            placeholder="Seu nome *"
+            disabled={joiningEvent}
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none"
+          />
+          <input
+            type="text"
+            value={selfJoinPix}
+            onChange={(e) => setSelfJoinPix(e.target.value)}
+            placeholder="Chave Pix (opcional)"
+            disabled={joiningEvent}
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none"
+          />
+        </div>
+        {selfJoinError && <p className="text-xs font-medium text-rose-600">{selfJoinError}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            disabled={joiningEvent}
+            onClick={() => {
+              setSelfJoinOpen(false);
+              setSelfJoinError(null);
+            }}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={joiningEvent}
+            className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+          >
+            {joiningEvent ? "Entrando..." : "Entrar no evento"}
+          </button>
+        </div>
+      </form>
+    );
   }
 
   function openNewExpenseDialog() {
@@ -616,7 +721,11 @@ export function EventPage() {
               </span>
               <button
                 type="button"
-                onClick={() => setChoosingIdentity(true)}
+                onClick={() => {
+                  setSelfJoinOpen(false);
+                  setSelfJoinError(null);
+                  setChoosingIdentity(true);
+                }}
                 className="text-xs font-medium text-emerald-700 hover:underline"
               >
                 Sou outra pessoa
@@ -637,6 +746,7 @@ export function EventPage() {
                   </button>
                 ))}
               </div>
+              {renderSelfJoinSection()}
             </div>
           )}
         </div>
@@ -1035,7 +1145,13 @@ export function EventPage() {
 
       <Dialog
         open={choosingIdentity}
-        onClose={() => setChoosingIdentity(false)}
+        onClose={() => {
+          if (!joiningEvent) {
+            setChoosingIdentity(false);
+            setSelfJoinOpen(false);
+            setSelfJoinError(null);
+          }
+        }}
         title="Quem é você neste evento?"
       >
         <p className="text-xs text-slate-500">
@@ -1057,11 +1173,17 @@ export function EventPage() {
             </button>
           ))}
         </div>
+        {renderSelfJoinSection()}
         <div className="mt-5 flex justify-end">
           <button
             type="button"
-            onClick={() => setChoosingIdentity(false)}
-            className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            disabled={joiningEvent}
+            onClick={() => {
+              setChoosingIdentity(false);
+              setSelfJoinOpen(false);
+              setSelfJoinError(null);
+            }}
+            className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
             Cancelar
           </button>

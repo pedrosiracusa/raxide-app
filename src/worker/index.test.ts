@@ -398,6 +398,15 @@ function createMockD1() {
       return { results: [], success: true };
     }
 
+    if (normalized === "UPDATE events SET status = ? WHERE id = ?") {
+      const ev = events.find((e) => e.id === params[1]);
+      if (!ev) {
+        return { results: [], success: true, meta: { changes: 0 } };
+      }
+      ev.status = String(params[0]) as "open" | "closed";
+      return { results: [], success: true, meta: { changes: 1 } };
+    }
+
     throw new Error(`Query não suportada no mock D1: ${normalized}`);
   }
 
@@ -874,5 +883,99 @@ describe("Worker API - rateio automático e seleção de pagador pelo admin", ()
     const body = (await res.json()) as { events: Array<{ id: string; title: string }> };
     expect(body.events).toHaveLength(1);
     expect(body.events[0]).toMatchObject({ id: "evt-1", title: "Churrasco" });
+  });
+
+  it("permite autocadastro de convidado em evento aberto, inclui em split_all e bloqueia duplicidade", async () => {
+    const { env, cookie } = await createAdminEnv();
+
+    const expRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/events/evt-1/expenses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({
+          description: "Picanha",
+          amountCents: 12000,
+          paidById: "p1",
+          splitAmongIds: ["p1", "p2"],
+        }),
+      }),
+      env,
+    );
+    expect(expRes.status).toBe(201);
+
+    const okRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/events/evt-1/participants", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Carla", pixKey: "carla@pix" }),
+      }),
+      env,
+    );
+    expect(okRes.status).toBe(201);
+    const created = (await okRes.json()) as {
+      participant: { id: string; eventId: string; name: string; pixKey: string | null };
+    };
+    expect(created.participant).toMatchObject({
+      eventId: "evt-1",
+      name: "Carla",
+      pixKey: "carla@pix",
+    });
+
+    const dupRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/events/evt-1/participants", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "  carla  " }),
+      }),
+      env,
+    );
+    expect(dupRes.status).toBe(409);
+
+    const eventRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/events/evt-1"),
+      env,
+    );
+    expect(eventRes.status).toBe(200);
+    const eventBody = (await eventRes.json()) as {
+      event: {
+        participants: Array<{ id: string; name: string }>;
+        expenses: Array<{ id: string; splitAmongIds: string[] }>;
+      };
+    };
+    expect(eventBody.event.participants.some((p) => p.id === created.participant.id)).toBe(true);
+    expect(eventBody.event.expenses[0]?.splitAmongIds).toContain(created.participant.id);
+  });
+
+  it("bloqueia autocadastro de convidado em evento encerrado ou inexistente", async () => {
+    const { env, cookie } = await createAdminEnv();
+
+    const notFoundRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/events/nao-existe/participants", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Carla" }),
+      }),
+      env,
+    );
+    expect(notFoundRes.status).toBe(404);
+
+    await app.fetch(
+      new Request("http://127.0.0.1:8787/api/admin/events/evt-1/status", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ status: "closed" }),
+      }),
+      env,
+    );
+
+    const closedRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/events/evt-1/participants", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Carla" }),
+      }),
+      env,
+    );
+    expect(closedRes.status).toBe(403);
   });
 });

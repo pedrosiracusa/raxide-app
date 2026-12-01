@@ -245,6 +245,42 @@ app.delete("/api/admin/events/:eventId", async (c) => {
   return c.json({ ok: true });
 });
 
+type CreateParticipantResult =
+  | { status: 201; participant: { id: string; eventId: string; name: string; pixKey: string | null } }
+  | { status: 409; error: string };
+
+async function createEventParticipant(
+  db: D1Database,
+  eventId: string,
+  name: string,
+  pixKey: string | null,
+): Promise<CreateParticipantResult> {
+  const { results: currentParticipants } = await db
+    .prepare("SELECT id, name FROM participants WHERE event_id = ?")
+    .bind(eventId)
+    .all<{ id: string; name: string }>();
+
+  const normalizedName = normalizeParticipantName(name);
+  if (currentParticipants.some((p) => normalizeParticipantName(p.name) === normalizedName)) {
+    return { status: 409, error: `Já existe um participante chamado "${name}" neste evento` };
+  }
+
+  const id = generateShortId();
+  await db.batch([
+    db
+      .prepare("INSERT INTO participants (id, event_id, name, pix_key) VALUES (?, ?, ?, ?)")
+      .bind(id, eventId, name, pixKey),
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO expense_participants (expense_id, participant_id)
+       SELECT id, ? FROM expenses WHERE event_id = ? AND split_all = 1`,
+      )
+      .bind(id, eventId),
+  ]);
+
+  return { status: 201, participant: { id, eventId, name, pixKey } };
+}
+
 app.post("/api/admin/events/:eventId/participants", async (c) => {
   const eventId = c.req.param("eventId");
   const body = await c.req.json<{ name?: string; pixKey?: string | null }>();
@@ -260,28 +296,40 @@ app.post("/api/admin/events/:eventId/participants", async (c) => {
     return c.json({ error: "Evento não encontrado" }, 404);
   }
 
-  const { results: currentParticipants } = await c.env.DB.prepare(
-    "SELECT id, name FROM participants WHERE event_id = ?",
-  )
-    .bind(eventId)
-    .all<{ id: string; name: string }>();
-
-  const normalizedName = normalizeParticipantName(name);
-  if (currentParticipants.some((p) => normalizeParticipantName(p.name) === normalizedName)) {
-    return c.json({ error: `Já existe um participante chamado "${name}" neste evento` }, 409);
+  const result = await createEventParticipant(c.env.DB, eventId, name, pixKey);
+  if (result.status === 409) {
+    return c.json({ error: result.error }, 409);
   }
 
-  const id = generateShortId();
-  await c.env.DB.batch([
-    c.env.DB.prepare("INSERT INTO participants (id, event_id, name, pix_key) VALUES (?, ?, ?, ?)")
-      .bind(id, eventId, name, pixKey),
-    c.env.DB.prepare(
-      `INSERT OR IGNORE INTO expense_participants (expense_id, participant_id)
-       SELECT id, ? FROM expenses WHERE event_id = ? AND split_all = 1`,
-    ).bind(id, eventId),
-  ]);
+  return c.json({ participant: result.participant }, 201);
+});
 
-  return c.json({ participant: { id, eventId, name, pixKey } }, 201);
+app.post("/api/events/:eventId/participants", async (c) => {
+  const eventId = c.req.param("eventId");
+  const body = await c.req.json<{ name?: string; pixKey?: string | null }>();
+  const name = body.name?.trim() ?? "";
+  const pixKey = body.pixKey?.trim() || null;
+
+  if (!name) {
+    return c.json({ error: "Nome do participante é obrigatório" }, 400);
+  }
+
+  const event = await c.env.DB.prepare("SELECT id, status FROM events WHERE id = ?")
+    .bind(eventId)
+    .first<{ id: string; status: EventStatus }>();
+  if (!event) {
+    return c.json({ error: "Evento não encontrado" }, 404);
+  }
+  if (event.status === "closed") {
+    return c.json({ error: "Evento encerrado pelo administrador" }, 403);
+  }
+
+  const result = await createEventParticipant(c.env.DB, eventId, name, pixKey);
+  if (result.status === 409) {
+    return c.json({ error: result.error }, 409);
+  }
+
+  return c.json({ participant: result.participant }, 201);
 });
 
 app.patch("/api/admin/events/:eventId/participants/:participantId", async (c) => {

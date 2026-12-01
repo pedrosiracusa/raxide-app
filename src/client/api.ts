@@ -119,6 +119,12 @@ export const api = {
 
   getEvent: (eventId: string) => request<{ event: EventDetail }>(`/api/events/${eventId}`),
 
+  joinEvent: (eventId: string, name: string, pixKey?: string | null) =>
+    request<{ participant: Participant }>(`/api/events/${eventId}/participants`, {
+      method: "POST",
+      body: JSON.stringify({ name, pixKey }),
+    }),
+
   createExpense: (
     eventId: string,
     payload: {
