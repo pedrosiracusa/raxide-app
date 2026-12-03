@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  canFlagOwnPixError,
+  canRegisterOwnPix,
   canToggleTransferPaid,
   canViewEventDetails,
   canViewSettlement,
@@ -190,5 +192,69 @@ describe("filterTransfersForTab", () => {
 
   it("retorna todas quando não há participante selecionado", () => {
     expect(filterTransfersForTab(transfers, "paying", null)).toHaveLength(3);
+  });
+});
+
+describe("canRegisterOwnPix", () => {
+  it("permite cadastrar quando é o participante selecionado e não há chave Pix cadastrada", () => {
+    expect(
+      canRegisterOwnPix({
+        selectedParticipantId: "p1",
+        participant: { id: "p1", pixKey: null },
+      }),
+    ).toBe(true);
+    expect(
+      canRegisterOwnPix({
+        selectedParticipantId: "p1",
+        participant: { id: "p1", pixKey: "   " },
+      }),
+    ).toBe(true);
+  });
+
+  it("bloqueia quando já existe chave Pix cadastrada ou sem participante correspondente", () => {
+    expect(
+      canRegisterOwnPix({
+        selectedParticipantId: "p1",
+        participant: { id: "p1", pixKey: "pedro@pix.com" },
+      }),
+    ).toBe(false);
+    expect(
+      canRegisterOwnPix({
+        selectedParticipantId: "p2",
+        participant: { id: "p1", pixKey: null },
+      }),
+    ).toBe(false);
+    expect(
+      canRegisterOwnPix({
+        selectedParticipantId: null,
+        participant: { id: "p1", pixKey: null },
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("canFlagOwnPixError", () => {
+  it("permite sinalizar erro quando é o participante selecionado e já possui chave Pix", () => {
+    expect(
+      canFlagOwnPixError({
+        selectedParticipantId: "p1",
+        participant: { id: "p1", pixKey: "pedro@pix.com" },
+      }),
+    ).toBe(true);
+  });
+
+  it("bloqueia quando não há chave Pix cadastrada ou sem participante correspondente", () => {
+    expect(
+      canFlagOwnPixError({
+        selectedParticipantId: "p1",
+        participant: { id: "p1", pixKey: null },
+      }),
+    ).toBe(false);
+    expect(
+      canFlagOwnPixError({
+        selectedParticipantId: "p2",
+        participant: { id: "p1", pixKey: "pedro@pix.com" },
+      }),
+    ).toBe(false);
   });
 });

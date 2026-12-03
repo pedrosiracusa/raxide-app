@@ -34,7 +34,7 @@ Restrições principais:
 ### 2. Banco de dados Cloudflare D1 (SQLite) com 5 tabelas
 - **Decisão**: Schema relacional simples com valores monetários sempre em `INTEGER` (`amount_cents`):
   - `events (id TEXT PK, title TEXT, description TEXT, status TEXT, created_at TEXT)`
-  - `participants (id TEXT PK, event_id TEXT FK, name TEXT, pix_key TEXT)`
+  - `participants (id TEXT PK, event_id TEXT FK, name TEXT, pix_key TEXT, pix_key_error INTEGER NOT NULL DEFAULT 0)`
   - `expenses (id TEXT PK, event_id TEXT FK, paid_by_id TEXT FK, description TEXT, amount_cents INTEGER, created_at TEXT, split_all INTEGER DEFAULT 0)`
   - `expense_participants (expense_id TEXT FK, participant_id TEXT FK, PK(expense_id, participant_id))`
   - `settlement_payments (id TEXT PK, event_id TEXT FK, from_id TEXT FK, to_id TEXT FK, amount_cents INTEGER, paid_at TEXT, UNIQUE(event_id, from_id, to_id, amount_cents))`
@@ -50,8 +50,12 @@ Restrições principais:
   - *Cloudflare Access*: Exige configuração externa no painel Zero Trust e altera o fluxo caso mude de domínio. OAuth direto no app é autocontido e portável.
 
 ### 4. Autorização leve de Participantes
-- **Decisão**: Links de evento usam `crypto.randomUUID()` ou `nanoid(21)` (~126 bits de entropia). Na seleção de identidade no navegador, o `participantId` é salvo em `localStorage` (`raxide:event:<eventId>:participantId`). Nas chamadas `POST/PUT/DELETE /api/events/:eventId/expenses`, o frontend envia o header `X-Participant-Id` (quando não estiver autenticado como Admin), e o backend valida se o evento está `open` e se `paid_by_id === X-Participant-Id`.
-- **Rationale**: Atende exatamente ao requisito de acesso baseado em confiança entre amigos sem atrito de login, enquanto impede alterações acidentais em despesas de terceiros na UI e no backend.
+- **Decisão**: Links de evento usam `crypto.randomUUID()` ou `nanoid(21)` (~126 bits de entropia). Na seleção de identidade no navegador, o `participantId` é salvo em `localStorage` (`raxide:event:<eventId>:participantId`). Nas chamadas `POST/PUT/DELETE /api/events/:eventId/expenses`, `PUT/DELETE /api/events/:eventId/settlements/paid` e `PATCH /api/events/:eventId/participants/:participantId/pix`, o frontend envia o header `X-Participant-Id` (quando não estiver autenticado como Admin).
+  - Para despesas, o backend valida se o evento está `open` e se `paid_by_id === X-Participant-Id`.
+  - Para autocadastro (`POST /api/events/:eventId/participants`), exige que o evento esteja `open`.
+  - Para cadastro da própria chave Pix (`PATCH /api/events/:eventId/participants/:participantId/pix`), permite ao participante quando `X-Participant-Id === participantId` e `pix_key` ainda está vazia, inclusive em eventos `closed`; se já houver chave, apenas o administrador autenticado pode alterá-la ou removê-la (limpando `pix_key_error = 0`).
+  - Para sinalização de erro no Pix (`PATCH /api/events/:eventId/participants/:participantId/pix-error`), permite ao próprio participante marcar/desmarcar `pix_key_error` mesmo em eventos `closed`, exibindo pendência visual no fechamento até o administrador corrigir a chave.
+- **Rationale**: Atende exatamente ao requisito de acesso baseado em confiança entre amigos sem atrito de login, enquanto impede alterações acidentais em despesas de terceiros e sobrescrita indevida de chaves Pix já cadastradas.
 
 ### 5. Algoritmo de Fechamento (`shared/settlement.ts`)
 - **Decisão**: Módulo TypeScript puro compartilhado (sem dependências de DOM ou Workers) com duas etapas determinísticas:
@@ -59,10 +63,10 @@ Restrições principais:
   2. **Minimização de transferências**: Calcula `net = totalPaid - totalOwed` para cada participante. Separa devedores (`net < 0`) e credores (`net > 0`), ordenados por maior valor absoluto (com desempate determinístico por `id`), casando `min(|debt|, credit)` iterativamente até zerar todos os saldos.
 - **Rationale**: Garante invariante `sum(net) === 0`, no máximo `N - 1` transferências, distribuição justa de centavos de resto entre múltiplos gastos e resultado 100% reproduzível entre backend e testes unitários.
 
-### 6. UI com Dialog Compartilhado, Listagem Reutilizável e Proteção contra Indexação
-- **Dialogs**: Toda entrada de dados (criar/editar evento, lançar/editar despesa, gerenciar participantes em rascunho) e confirmações de exclusão usam o componente compartilhado `src/client/components/ui/Dialog.tsx` com travamento de rolagem do fundo.
+### 6. UI com Componentes Compartilhados, Listagem Reutilizável e Proteção contra Indexação
+- **Dialogs e Máscara Monetária**: Toda entrada de dados (criar/editar evento, lançar/editar despesa, gerenciar participantes em rascunho, cadastrar chave Pix) e confirmações de exclusão usam o componente compartilhado `src/client/components/ui/Dialog.tsx` com travamento de rolagem do fundo. Campos de valor em `R$` usam o componente centralizado `src/client/components/ui/CurrencyInput.tsx` (limpa transitoriamente ao focar e restaura o valor anterior ao sair sem digitar).
 - **Listagem de Eventos (`EventList` + `Meus rachas`)**: O componente `src/client/components/EventList.tsx` é compartilhado entre o painel admin e a página inicial (`HomePage`), abrindo o evento ao clicar no card. Na `HomePage`, IDs de eventos em que o participante já se identificou (`localStorage`) são consultados via `POST /api/events/lookup` (máximo 30 IDs), limpando automaticamente IDs excluídos.
-- **Não-indexação (`noindex`)**: `index.html`, `public/_headers` e o middleware `/api/*` do Worker enviam `noindex, nofollow, noarchive` (sem bloqueio em `robots.txt` para permitir desindexação pelo Googlebot).
+- **Compartilhamento e Não-indexação (`noindex`)**: `GET /e/:eventId` injeta `<title>` e meta tags Open Graph dinâmicas no HTML; `index.html`, `public/_headers` e o middleware `/api/*` do Worker enviam `noindex, nofollow, noarchive` (sem bloqueio em `robots.txt` para permitir desindexação pelo Googlebot). Na UI, `CopyWhatsAppButton.tsx` copia o resumo formatado por `whatsappSettlement.ts`.
 
 ## Risks / Trade-offs
 

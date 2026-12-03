@@ -95,9 +95,17 @@ export async function getEventDetail(db: D1Database, eventId: string): Promise<E
 
   const [participantsRes, expensesRes, splitRes, paymentsRes] = await Promise.all([
     db
-      .prepare("SELECT id, event_id, name, pix_key FROM participants WHERE event_id = ? ORDER BY rowid ASC")
+      .prepare(
+        "SELECT id, event_id, name, pix_key, pix_key_error FROM participants WHERE event_id = ? ORDER BY rowid ASC",
+      )
       .bind(eventId)
-      .all<{ id: string; event_id: string; name: string; pix_key: string | null }>(),
+      .all<{
+        id: string;
+        event_id: string;
+        name: string;
+        pix_key: string | null;
+        pix_key_error: number;
+      }>(),
     db
       .prepare(
         "SELECT id, event_id, paid_by_id, description, amount_cents, created_at FROM expenses WHERE event_id = ? ORDER BY created_at DESC",
@@ -140,6 +148,7 @@ export async function getEventDetail(db: D1Database, eventId: string): Promise<E
     eventId: p.event_id,
     name: p.name,
     pixKey: p.pix_key,
+    pixKeyError: Boolean(p.pix_key_error),
   }));
 
   const splitByExpense = new Map<string, string[]>();

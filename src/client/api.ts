@@ -125,6 +125,36 @@ export const api = {
       body: JSON.stringify({ name, pixKey }),
     }),
 
+  updateParticipantPix: (
+    eventId: string,
+    targetParticipantId: string,
+    pixKey: string | null,
+    actorParticipantId?: string | null,
+  ) =>
+    request<{ participant: Participant }>(
+      `/api/events/${eventId}/participants/${targetParticipantId}/pix`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ pixKey }),
+        participantId: actorParticipantId,
+      },
+    ),
+
+  setParticipantPixError: (
+    eventId: string,
+    targetParticipantId: string,
+    hasError: boolean,
+    actorParticipantId?: string | null,
+  ) =>
+    request<{ participant: Participant }>(
+      `/api/events/${eventId}/participants/${targetParticipantId}/pix-error`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ hasError }),
+        participantId: actorParticipantId,
+      },
+    ),
+
   createExpense: (
     eventId: string,
     payload: {

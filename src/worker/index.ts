@@ -333,16 +333,121 @@ app.post("/api/events/:eventId/participants", async (c) => {
   return c.json({ participant: result.participant }, 201);
 });
 
-app.patch("/api/admin/events/:eventId/participants/:participantId", async (c) => {
+app.patch("/api/events/:eventId/participants/:participantId/pix", async (c) => {
   const eventId = c.req.param("eventId");
   const participantId = c.req.param("participantId");
-  const body = await c.req.json<{ name?: string; pixKey?: string | null }>();
+  const adminEmail = c.get("adminEmail");
+  const actorParticipantId = c.req.header("X-Participant-Id")?.trim() || null;
+
+  if (!adminEmail && (!actorParticipantId || actorParticipantId !== participantId)) {
+    return c.json({ error: "Você só pode cadastrar a sua própria chave Pix." }, 403);
+  }
+
+  let body: { pixKey?: string | null };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Corpo JSON inválido" }, 400);
+  }
+
+  const nextPixKey = body.pixKey?.trim() || null;
+  if (!adminEmail && !nextPixKey) {
+    return c.json({ error: "Informe uma chave Pix válida." }, 400);
+  }
 
   const existing = await c.env.DB.prepare(
     "SELECT id, name, pix_key FROM participants WHERE id = ? AND event_id = ?",
   )
     .bind(participantId, eventId)
     .first<{ id: string; name: string; pix_key: string | null }>();
+
+  if (!existing) {
+    return c.json({ error: "Participante não encontrado" }, 404);
+  }
+
+  if (!adminEmail && existing.pix_key) {
+    return c.json(
+      { error: "Chave Pix já cadastrada. Apenas o administrador pode alterá-la." },
+      403,
+    );
+  }
+
+  await c.env.DB.prepare(
+    "UPDATE participants SET pix_key = ?, pix_key_error = 0 WHERE id = ? AND event_id = ?",
+  )
+    .bind(nextPixKey, participantId, eventId)
+    .run();
+
+  return c.json({
+    participant: {
+      id: participantId,
+      eventId,
+      name: existing.name,
+      pixKey: nextPixKey,
+      pixKeyError: false,
+    },
+  });
+});
+
+app.patch("/api/events/:eventId/participants/:participantId/pix-error", async (c) => {
+  const eventId = c.req.param("eventId");
+  const participantId = c.req.param("participantId");
+  const adminEmail = c.get("adminEmail");
+  const actorParticipantId = c.req.header("X-Participant-Id")?.trim() || null;
+
+  if (!adminEmail && (!actorParticipantId || actorParticipantId !== participantId)) {
+    return c.json({ error: "Você só pode sinalizar erro na sua própria chave Pix." }, 403);
+  }
+
+  let body: { hasError?: boolean };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Corpo JSON inválido" }, 400);
+  }
+
+  const existing = await c.env.DB.prepare(
+    "SELECT id, name, pix_key, pix_key_error FROM participants WHERE id = ? AND event_id = ?",
+  )
+    .bind(participantId, eventId)
+    .first<{ id: string; name: string; pix_key: string | null; pix_key_error: number }>();
+
+  if (!existing) {
+    return c.json({ error: "Participante não encontrado" }, 404);
+  }
+
+  const nextHasError = body.hasError !== undefined ? Boolean(body.hasError) : true;
+  if (nextHasError && !existing.pix_key) {
+    return c.json({ error: "Não há chave Pix cadastrada para sinalizar erro." }, 400);
+  }
+
+  await c.env.DB.prepare(
+    "UPDATE participants SET pix_key_error = ? WHERE id = ? AND event_id = ?",
+  )
+    .bind(nextHasError ? 1 : 0, participantId, eventId)
+    .run();
+
+  return c.json({
+    participant: {
+      id: participantId,
+      eventId,
+      name: existing.name,
+      pixKey: existing.pix_key,
+      pixKeyError: nextHasError,
+    },
+  });
+});
+
+app.patch("/api/admin/events/:eventId/participants/:participantId", async (c) => {
+  const eventId = c.req.param("eventId");
+  const participantId = c.req.param("participantId");
+  const body = await c.req.json<{ name?: string; pixKey?: string | null; pixKeyError?: boolean }>();
+
+  const existing = await c.env.DB.prepare(
+    "SELECT id, name, pix_key, pix_key_error FROM participants WHERE id = ? AND event_id = ?",
+  )
+    .bind(participantId, eventId)
+    .first<{ id: string; name: string; pix_key: string | null; pix_key_error: number }>();
 
   if (!existing) {
     return c.json({ error: "Participante não encontrado" }, 404);
@@ -369,12 +474,30 @@ app.patch("/api/admin/events/:eventId/participants/:participantId", async (c) =>
   }
 
   const nextPixKey = body.pixKey !== undefined ? body.pixKey?.trim() || null : existing.pix_key;
+  const nextPixKeyError =
+    body.pixKeyError !== undefined
+      ? body.pixKeyError
+        ? 1
+        : 0
+      : body.pixKey !== undefined
+        ? 0
+        : existing.pix_key_error;
 
-  await c.env.DB.prepare("UPDATE participants SET name = ?, pix_key = ? WHERE id = ? AND event_id = ?")
-    .bind(nextName, nextPixKey, participantId, eventId)
+  await c.env.DB.prepare(
+    "UPDATE participants SET name = ?, pix_key = ?, pix_key_error = ? WHERE id = ? AND event_id = ?",
+  )
+    .bind(nextName, nextPixKey, nextPixKeyError, participantId, eventId)
     .run();
 
-  return c.json({ participant: { id: participantId, eventId, name: nextName, pixKey: nextPixKey } });
+  return c.json({
+    participant: {
+      id: participantId,
+      eventId,
+      name: nextName,
+      pixKey: nextPixKey,
+      pixKeyError: Boolean(nextPixKeyError),
+    },
+  });
 });
 
 app.delete("/api/admin/events/:eventId/participants/:participantId", async (c) => {

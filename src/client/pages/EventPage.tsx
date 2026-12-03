@@ -22,6 +22,8 @@ import { CopyWhatsAppButton } from "../components/CopyWhatsAppButton";
 import { CurrencyInput } from "../components/ui/CurrencyInput";
 import { Dialog } from "../components/ui/Dialog";
 import {
+  canFlagOwnPixError,
+  canRegisterOwnPix,
   canToggleTransferPaid,
   canViewEventDetails,
   canViewSettlement,
@@ -99,6 +101,14 @@ export function EventPage() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [expenseTab, setExpenseTab] = useState<ExpenseTab>("mine");
   const [settlementTab, setSettlementTab] = useState<SettlementTab>("paying");
+  const [registerPixOpen, setRegisterPixOpen] = useState(false);
+  const [registerPixValue, setRegisterPixValue] = useState("");
+  const [savingOwnPix, setSavingOwnPix] = useState(false);
+  const [registerPixError, setRegisterPixError] = useState<string | null>(null);
+  const [editPixDialogOpen, setEditPixDialogOpen] = useState(false);
+  const [editPixValue, setEditPixValue] = useState("");
+  const [editPixError, setEditPixError] = useState<string | null>(null);
+  const [togglingPixError, setTogglingPixError] = useState(false);
 
   const loadData = useCallback(async () => {
     if (!eventId) return;
@@ -194,6 +204,7 @@ export function EventPage() {
       setSelfJoinName("");
       setSelfJoinPix("");
       await loadData();
+      setEditPixDialogOpen(false);
     } catch (err) {
       setSelfJoinError((err as Error).message);
     } finally {
@@ -430,6 +441,89 @@ export function EventPage() {
     setEditEventDialogOpen(true);
   }
 
+  function openRegisterPixDialog() {
+    setRegisterPixValue("");
+    setRegisterPixError(null);
+    setRegisterPixOpen(true);
+  }
+
+  async function handleSaveOwnPix(e: FormEvent) {
+    e.preventDefault();
+    if (!event || !currentParticipant) return;
+    const trimmed = registerPixValue.trim();
+    if (!trimmed) {
+      setRegisterPixError("Informe uma chave Pix válida.");
+      return;
+    }
+
+    setSavingOwnPix(true);
+    setRegisterPixError(null);
+    try {
+      await api.updateParticipantPix(
+        event.id,
+        currentParticipant.id,
+        trimmed,
+        currentParticipant.id,
+      );
+      await loadData();
+      setRegisterPixOpen(false);
+      setRegisterPixValue("");
+    } catch (err) {
+      setRegisterPixError((err as Error).message);
+    } finally {
+      setSavingOwnPix(false);
+    }
+  }
+
+  function openEditPixDialog() {
+    if (!currentParticipant) return;
+    setEditPixValue(currentParticipant.pixKey ?? "");
+    setEditPixError(null);
+    setEditPixDialogOpen(true);
+  }
+
+  async function handleAdminUpdateOwnPix(e: FormEvent) {
+    e.preventDefault();
+    if (!event || !currentParticipant) return;
+
+    setSavingOwnPix(true);
+    setEditPixError(null);
+    try {
+      await api.updateParticipantPix(
+        event.id,
+        currentParticipant.id,
+        editPixValue.trim() || null,
+        null,
+      );
+      await loadData();
+      setEditPixDialogOpen(false);
+    } catch (err) {
+      setEditPixError((err as Error).message);
+    } finally {
+      setSavingOwnPix(false);
+    }
+  }
+
+  async function handleToggleOwnPixError(hasError: boolean) {
+    if (!event || !currentParticipant) return;
+    setTogglingPixError(true);
+    setError(null);
+    try {
+      await api.setParticipantPixError(
+        event.id,
+        currentParticipant.id,
+        hasError,
+        currentParticipant.id,
+      );
+      await loadData();
+      setEditPixDialogOpen(false);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setTogglingPixError(false);
+    }
+  }
+
   async function handleSaveEventDetails(e: React.FormEvent) {
     e.preventDefault();
     if (!event) return;
@@ -575,6 +669,7 @@ export function EventPage() {
 
       setShowAdminParticipants(false);
       await loadData();
+      setEditPixDialogOpen(false);
     } catch (err) {
       setParticipantError((err as Error).message);
     } finally {
@@ -737,11 +832,52 @@ export function EventPage() {
       <div className="border-b border-slate-200 bg-white">
         <div className="mx-auto max-w-2xl px-4 py-3">
           {currentParticipant ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
-              <span>
-                Participando como{" "}
-                <strong className="font-semibold text-slate-900">{currentParticipant.name}</strong>
-              </span>
+            <div className="flex flex-wrap items-start justify-between gap-2 text-sm text-slate-600">
+              <div>
+                <span>
+                  Participando como{" "}
+                  <strong className="font-semibold text-slate-900">{currentParticipant.name}</strong>
+                </span>
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+                  {currentParticipant.pixKey ? (
+                    <>
+                      <span
+                        className={
+                          currentParticipant.pixKeyError ? "font-medium text-rose-700" : undefined
+                        }
+                      >
+                        Pix: {currentParticipant.pixKey}
+                        {currentParticipant.pixKeyError && " (errado)"}
+                      </span>
+                      {canFlagOwnPixError({
+                        selectedParticipantId,
+                        participant: currentParticipant,
+                      }) && (
+                        <button
+                          type="button"
+                          onClick={openEditPixDialog}
+                          className="font-medium text-emerald-700 hover:underline"
+                        >
+                          Editar
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    canRegisterOwnPix({
+                      selectedParticipantId,
+                      participant: currentParticipant,
+                    }) && (
+                      <button
+                        type="button"
+                        onClick={openRegisterPixDialog}
+                        className="font-medium text-emerald-700 hover:underline"
+                      >
+                        Cadastrar Pix
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => {
@@ -1016,6 +1152,17 @@ export function EventPage() {
                     </div>
                   )}
 
+                  {event.summary.transfers.some((t) => t.toPixKeyError && !t.isPaid) && (
+                    <div className="mb-3 flex items-start gap-2.5 rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-900">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                      <span>
+                        <strong>Pendência de chave Pix:</strong> há participante(s) com a chave Pix
+                        sinalizada como incorreta. Aguarde a correção pelo administrador antes de
+                        fazer o pagamento.
+                      </span>
+                    </div>
+                  )}
+
                   {visibleTransfers.length === 0 ? (
                     <p className="text-sm text-slate-500">
                       {activeSettlementTab === "paying"
@@ -1032,17 +1179,20 @@ export function EventPage() {
                       Boolean(selectedParticipantId) && t.fromId === selectedParticipantId;
                     const isUserReceiving =
                       Boolean(selectedParticipantId) && t.toId === selectedParticipantId;
+                    const hasPixError = Boolean(t.toPixKeyError && !t.isPaid);
                     return (
                       <div
                         key={key}
                         className={`flex flex-col justify-between gap-3 rounded-xl border p-3.5 sm:flex-row sm:items-center ${
                           t.isPaid
                             ? "border-emerald-200 bg-emerald-50/60"
-                            : isUserPaying
-                              ? "border-2 border-amber-400 bg-amber-50/60 shadow-2xs"
-                              : isUserReceiving
-                                ? "border-2 border-sky-400 bg-sky-50/60 shadow-2xs"
-                                : "border-slate-200 bg-slate-50"
+                            : hasPixError
+                              ? "border-2 border-rose-300 bg-rose-50/70"
+                              : isUserPaying
+                                ? "border-2 border-amber-400 bg-amber-50/60 shadow-2xs"
+                                : isUserReceiving
+                                  ? "border-2 border-sky-400 bg-sky-50/60 shadow-2xs"
+                                  : "border-slate-200 bg-slate-50"
                         }`}
                       >
                         <div>
@@ -1066,35 +1216,48 @@ export function EventPage() {
                               {formatCents(t.amountCents)}
                             </span>
                           </div>
-                          {t.toPixKey && (
-                            <div className="mt-1 flex items-center gap-2 text-xs text-slate-600">
-                              <span>Pix: {t.toPixKey}</span>
-                              <button
-                                type="button"
-                                onClick={() => copyText(t.toPixKey!, key)}
-                                className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 text-xs font-medium text-slate-700 shadow-2xs ring-1 ring-slate-200 hover:bg-slate-100"
-                              >
-                                {copiedKey === key ? (
-                                  <>
-                                    <Check className="h-3 w-3 text-emerald-600" />
-                                    Copiado
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="h-3 w-3" />
-                                    Copiar Pix
-                                  </>
-                                )}
-                              </button>
+                          {hasPixError ? (
+                            <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg bg-rose-100 px-2.5 py-1 text-xs font-medium text-rose-800">
+                              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                              Pix incorreto — não pague ainda (aguardando correção do administrador)
                             </div>
+                          ) : (
+                            t.toPixKey && (
+                              <div className="mt-1 flex items-center gap-2 text-xs text-slate-600">
+                                <span>Pix: {t.toPixKey}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => copyText(t.toPixKey!, key)}
+                                  className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 text-xs font-medium text-slate-700 shadow-2xs ring-1 ring-slate-200 hover:bg-slate-100"
+                                >
+                                  {copiedKey === key ? (
+                                    <>
+                                      <Check className="h-3 w-3 text-emerald-600" />
+                                      Copiado
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="h-3 w-3" />
+                                      Copiar Pix
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                            )
                           )}
                         </div>
 
                         {canToggleTransferPaid({ isAdmin, selectedParticipantId, transfer: t }) ? (
                           <button
                             type="button"
+                            disabled={hasPixError}
+                            title={
+                              hasPixError
+                                ? "Aguardando correção da chave Pix pelo administrador"
+                                : undefined
+                            }
                             onClick={() => handleToggleTransferPaid(t)}
-                            className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                            className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
                               t.isPaid
                                 ? "bg-emerald-600 text-white hover:bg-emerald-700"
                                 : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
@@ -1167,6 +1330,106 @@ export function EventPage() {
       </div>
 
       <Dialog
+        open={editPixDialogOpen && Boolean(currentParticipant?.pixKey)}
+        onClose={() => {
+          if (!togglingPixError && !savingOwnPix) setEditPixDialogOpen(false);
+        }}
+        title="Minha chave Pix"
+        disableClose={togglingPixError || savingOwnPix}
+      >
+        {currentParticipant?.pixKey &&
+          (isAdmin ? (
+            <form onSubmit={handleAdminUpdateOwnPix} className="space-y-4">
+              {editPixError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+                  {editPixError}
+                </div>
+              )}
+              <div>
+                <label className="block text-sm font-medium text-slate-700">Chave Pix</label>
+                <input
+                  type="text"
+                  value={editPixValue}
+                  onChange={(e) => setEditPixValue(e.target.value)}
+                  placeholder="CPF, e-mail, telefone ou chave aleatória (vazio para remover)"
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  autoFocus
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={savingOwnPix}
+                  onClick={() => setEditPixDialogOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingOwnPix}
+                  className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  {savingOwnPix ? "Salvando..." : "Salvar"}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="space-y-4">
+              <div>
+                <span className="block text-xs font-medium text-slate-500">Chave cadastrada</span>
+                <p className="mt-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-900 break-all">
+                  {currentParticipant.pixKey}
+                </p>
+              </div>
+              <p className="text-xs text-slate-500">
+                Por segurança, apenas o administrador do evento pode alterar uma chave Pix já
+                cadastrada. Se ela estiver incorreta, sinalize abaixo para avisar todos a não
+                realizarem o pagamento até a correção.
+              </p>
+              {currentParticipant.pixKeyError && (
+                <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                  <span>
+                    Sua chave Pix está sinalizada como incorreta. Os pagamentos para você estão
+                    pausados visualmente até o administrador atualizá-la.
+                  </span>
+                </div>
+              )}
+              <div className="flex flex-wrap justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={togglingPixError}
+                  onClick={() => setEditPixDialogOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Fechar
+                </button>
+                {currentParticipant.pixKeyError ? (
+                  <button
+                    type="button"
+                    disabled={togglingPixError}
+                    onClick={() => void handleToggleOwnPixError(false)}
+                    className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    {togglingPixError ? "Salvando..." : "Desmarcar erro no Pix"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={togglingPixError}
+                    onClick={() => void handleToggleOwnPixError(true)}
+                    className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-medium text-white hover:bg-rose-700 disabled:opacity-50"
+                  >
+                    {togglingPixError ? "Salvando..." : "Marcar Pix como errado"}
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+      </Dialog>
+
+      <Dialog
         open={choosingIdentity}
         onClose={() => {
           if (!joiningEvent) {
@@ -1211,6 +1474,56 @@ export function EventPage() {
             Cancelar
           </button>
         </div>
+      </Dialog>
+
+      <Dialog
+        open={registerPixOpen && Boolean(currentParticipant)}
+        onClose={() => {
+          if (!savingOwnPix) setRegisterPixOpen(false);
+        }}
+        title="Cadastrar minha chave Pix"
+        disableClose={savingOwnPix}
+      >
+        <p className="mb-3 text-xs text-slate-500">
+          Você pode cadastrar sua chave Pix uma única vez. Depois de salva, apenas o administrador
+          poderá alterá-la.
+        </p>
+        {registerPixError && (
+          <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+            {registerPixError}
+          </div>
+        )}
+        <form onSubmit={handleSaveOwnPix} className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700">Chave Pix</label>
+            <input
+              type="text"
+              value={registerPixValue}
+              onChange={(e) => setRegisterPixValue(e.target.value)}
+              placeholder="CPF, e-mail, telefone ou chave aleatória"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+              autoFocus
+              required
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={savingOwnPix}
+              onClick={() => setRegisterPixOpen(false)}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={savingOwnPix}
+              className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {savingOwnPix ? "Salvando..." : "Salvar Pix"}
+            </button>
+          </div>
+        </form>
       </Dialog>
 
       <Dialog
@@ -1347,8 +1660,19 @@ export function EventPage() {
                     updateDraftParticipantField(p.clientKey, "pixKey", e.target.value)
                   }
                   placeholder="Chave Pix (opcional)"
-                  className="col-span-2 min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm focus:border-emerald-500 focus:outline-none sm:order-2 sm:col-span-1"
+                  className={`col-span-2 min-w-0 rounded-lg border bg-white px-3 py-1.5 text-sm focus:border-emerald-500 focus:outline-none sm:order-2 sm:col-span-1 ${
+                    p.id && participantMap.get(p.id)?.pixKeyError
+                      ? "border-rose-400 bg-rose-50/50"
+                      : "border-slate-200"
+                  }`}
                 />
+                {p.id && participantMap.get(p.id)?.pixKeyError && (
+                  <span className="col-span-2 inline-flex items-center gap-1 text-xs font-medium text-rose-700 sm:order-4 sm:col-span-3">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    Participante sinalizou que esta chave Pix está errada — salve uma nova chave
+                    para resolver.
+                  </span>
+                )}
               </div>
             ))}
           </div>

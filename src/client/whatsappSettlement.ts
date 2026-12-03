@@ -37,7 +37,7 @@ export function formatSettlementForWhatsApp(
       string,
       { fromName: string; items: Array<{ toName: string; amountCents: number; isPaid: boolean }> }
     >();
-    const pixByReceiver = new Map<string, { name: string; pixKey: string }>();
+    const pixByReceiver = new Map<string, { name: string; pixKey: string; hasError: boolean }>();
 
     for (const t of transfers) {
       const group = byPayer.get(t.fromId) ?? { fromName: t.fromName, items: [] };
@@ -45,7 +45,11 @@ export function formatSettlementForWhatsApp(
       byPayer.set(t.fromId, group);
 
       if (t.toPixKey && !pixByReceiver.has(t.toId)) {
-        pixByReceiver.set(t.toId, { name: t.toName, pixKey: t.toPixKey });
+        pixByReceiver.set(t.toId, {
+          name: t.toName,
+          pixKey: t.toPixKey,
+          hasError: Boolean(t.toPixKeyError && !t.isPaid),
+        });
       }
     }
 
@@ -68,7 +72,11 @@ export function formatSettlementForWhatsApp(
         compareNamesPtBr(a.name, b.name),
       );
       for (const entry of sortedPix) {
-        lines.push(`• ${entry.name}: ${entry.pixKey}`);
+        if (entry.hasError) {
+          lines.push(`• ${entry.name}: ⚠️ Pix incorreto — aguardar correção antes de pagar`);
+        } else {
+          lines.push(`• ${entry.name}: ${entry.pixKey}`);
+        }
       }
     }
   }

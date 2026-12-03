@@ -17,6 +17,7 @@ interface ParticipantRow {
   event_id: string;
   name: string;
   pix_key: string | null;
+  pix_key_error: number;
 }
 
 interface ExpenseRow {
@@ -48,8 +49,8 @@ function createMockD1() {
     },
   ];
   const participants: ParticipantRow[] = [
-    { id: "p1", event_id: "evt-1", name: "Pedro", pix_key: null },
-    { id: "p2", event_id: "evt-1", name: "Ana", pix_key: null },
+    { id: "p1", event_id: "evt-1", name: "Pedro", pix_key: null, pix_key_error: 0 },
+    { id: "p2", event_id: "evt-1", name: "Ana", pix_key: null, pix_key_error: 0 },
   ];
   const expenses: ExpenseRow[] = [];
   const expenseParticipants: ExpenseParticipantRow[] = [];
@@ -136,7 +137,10 @@ function createMockD1() {
       };
     }
 
-    if (normalized === "SELECT id, event_id, name, pix_key FROM participants WHERE event_id = ? ORDER BY rowid ASC") {
+    if (
+      normalized ===
+      "SELECT id, event_id, name, pix_key, pix_key_error FROM participants WHERE event_id = ? ORDER BY rowid ASC"
+    ) {
       return { results: participants.filter((p) => p.event_id === params[0]), success: true };
     }
 
@@ -161,6 +165,23 @@ function createMockD1() {
         results: participants
           .filter((p) => p.id === params[0] && p.event_id === params[1])
           .map((p) => ({ id: p.id, name: p.name, pix_key: p.pix_key })),
+        success: true,
+      };
+    }
+
+    if (
+      normalized ===
+      "SELECT id, name, pix_key, pix_key_error FROM participants WHERE id = ? AND event_id = ?"
+    ) {
+      return {
+        results: participants
+          .filter((p) => p.id === params[0] && p.event_id === params[1])
+          .map((p) => ({
+            id: p.id,
+            name: p.name,
+            pix_key: p.pix_key,
+            pix_key_error: p.pix_key_error,
+          })),
         success: true,
       };
     }
@@ -229,11 +250,37 @@ function createMockD1() {
       return { results: [], success: true };
     }
 
-    if (normalized === "UPDATE participants SET name = ?, pix_key = ? WHERE id = ? AND event_id = ?") {
-      const p = participants.find((row) => row.id === params[2] && row.event_id === params[3]);
+    if (
+      normalized ===
+      "UPDATE participants SET name = ?, pix_key = ?, pix_key_error = ? WHERE id = ? AND event_id = ?"
+    ) {
+      const p = participants.find((row) => row.id === params[3] && row.event_id === params[4]);
       if (p) {
         p.name = String(params[0]);
         p.pix_key = (params[1] as string | null) ?? null;
+        p.pix_key_error = Number(params[2]);
+      }
+      return { results: [], success: true };
+    }
+
+    if (
+      normalized ===
+      "UPDATE participants SET pix_key = ?, pix_key_error = 0 WHERE id = ? AND event_id = ?"
+    ) {
+      const p = participants.find((row) => row.id === params[1] && row.event_id === params[2]);
+      if (p) {
+        p.pix_key = (params[0] as string | null) ?? null;
+        p.pix_key_error = 0;
+      }
+      return { results: [], success: true };
+    }
+
+    if (
+      normalized === "UPDATE participants SET pix_key_error = ? WHERE id = ? AND event_id = ?"
+    ) {
+      const p = participants.find((row) => row.id === params[1] && row.event_id === params[2]);
+      if (p) {
+        p.pix_key_error = Number(params[0]);
       }
       return { results: [], success: true };
     }
@@ -328,6 +375,7 @@ function createMockD1() {
         event_id: String(params[1]),
         name: String(params[2]),
         pix_key: (params[3] as string | null) ?? null,
+        pix_key_error: 0,
       });
       return { results: [], success: true };
     }
@@ -1021,5 +1069,201 @@ describe("Worker API - rateio automático e seleção de pagador pelo admin", ()
     expect(html).toContain('<meta property="og:title" content="Raxide - Churrasco &amp; &lt;Pizza&gt;" />');
     expect(html).toContain('<meta property="og:description" content="Sábado 19h" />');
     expect(html).toContain('<meta property="og:url" content="https://raxide.casa199.com.br/e/evt-1" />');
+  });
+
+  it("permite participante cadastrar a própria chave Pix uma única vez, mesmo com evento fechado", async () => {
+    const { env, cookie } = await createAdminEnv();
+
+    // Fecha o evento como admin
+    const closeRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/admin/events/evt-1/status", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ status: "closed" }),
+      }),
+      env,
+    );
+    expect(closeRes.status).toBe(200);
+
+    // Sem X-Participant-Id ou tentando cadastrar para outro participante -> 403
+    const otherRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/events/evt-1/participants/p2/pix", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Participant-Id": "p1",
+        },
+        body: JSON.stringify({ pixKey: "ana@pix.com" }),
+      }),
+      env,
+    );
+    expect(otherRes.status).toBe(403);
+
+    // Chave vazia -> 400
+    const emptyRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/events/evt-1/participants/p1/pix", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Participant-Id": "p1",
+        },
+        body: JSON.stringify({ pixKey: "   " }),
+      }),
+      env,
+    );
+    expect(emptyRes.status).toBe(400);
+
+    // Cadastro único com evento fechado -> 200
+    const registerRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/events/evt-1/participants/p1/pix", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Participant-Id": "p1",
+        },
+        body: JSON.stringify({ pixKey: "  pedro@pix.com  " }),
+      }),
+      env,
+    );
+    expect(registerRes.status).toBe(200);
+    const registered = (await registerRes.json()) as {
+      participant: { id: string; pixKey: string | null };
+    };
+    expect(registered.participant.pixKey).toBe("pedro@pix.com");
+
+    // Tentativa de alterar novamente pelo próprio participante -> 403
+    const overwriteRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/events/evt-1/participants/p1/pix", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Participant-Id": "p1",
+        },
+        body: JSON.stringify({ pixKey: "outra@pix.com" }),
+      }),
+      env,
+    );
+    expect(overwriteRes.status).toBe(403);
+
+    // Admin ainda consegue alterar uma chave já cadastrada -> 200
+    const adminUpdateRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/admin/events/evt-1/participants/p1", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ pixKey: "pedro-novo@pix.com" }),
+      }),
+      env,
+    );
+    expect(adminUpdateRes.status).toBe(200);
+    const adminUpdated = (await adminUpdateRes.json()) as {
+      participant: { pixKey: string | null };
+    };
+    expect(adminUpdated.participant.pixKey).toBe("pedro-novo@pix.com");
+  });
+
+  it("permite participante sinalizar que o próprio Pix está errado e limpa pendência quando admin corrige", async () => {
+    const { env, cookie } = await createAdminEnv();
+
+    // Sem chave Pix cadastrada -> 400
+    const noPixRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/events/evt-1/participants/p1/pix-error", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Participant-Id": "p1",
+        },
+        body: JSON.stringify({ hasError: true }),
+      }),
+      env,
+    );
+    expect(noPixRes.status).toBe(400);
+
+    // Cadastra chave Pix e cria despesa para gerar transferência para p1
+    await app.fetch(
+      new Request("http://127.0.0.1:8787/api/events/evt-1/participants/p1/pix", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Participant-Id": "p1",
+        },
+        body: JSON.stringify({ pixKey: "errado@pix.com" }),
+      }),
+      env,
+    );
+    await app.fetch(
+      new Request("http://127.0.0.1:8787/api/events/evt-1/expenses", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Participant-Id": "p1",
+        },
+        body: JSON.stringify({
+          description: "Carne",
+          amountCents: 10000,
+          paidById: "p1",
+          splitAmongIds: ["p1", "p2"],
+        }),
+      }),
+      env,
+    );
+
+    // Fecha o evento
+    await app.fetch(
+      new Request("http://127.0.0.1:8787/api/admin/events/evt-1/status", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ status: "closed" }),
+      }),
+      env,
+    );
+
+    // Outro participante não pode sinalizar erro no Pix de p1 -> 403
+    const forbiddenRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/events/evt-1/participants/p1/pix-error", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Participant-Id": "p2",
+        },
+        body: JSON.stringify({ hasError: true }),
+      }),
+      env,
+    );
+    expect(forbiddenRes.status).toBe(403);
+
+    // p1 sinaliza que o próprio Pix está errado mesmo com evento fechado -> 200
+    const flagRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/events/evt-1/participants/p1/pix-error", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Participant-Id": "p1",
+        },
+        body: JSON.stringify({ hasError: true }),
+      }),
+      env,
+    );
+    expect(flagRes.status).toBe(200);
+
+    // GET /api/events/evt-1 reflete toPixKeyError = true na transferência
+    const detailRes1 = await app.fetch(new Request("http://127.0.0.1:8787/api/events/evt-1"), env);
+    const detail1 = (await detailRes1.json()) as { event: EventDetail };
+    expect(detail1.event.summary.transfers[0].toPixKeyError).toBe(true);
+
+    // Admin corrige a chave Pix -> limpa pixKeyError automaticamente
+    const fixRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/admin/events/evt-1/participants/p1", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ pixKey: "correto@pix.com" }),
+      }),
+      env,
+    );
+    expect(fixRes.status).toBe(200);
+
+    const detailRes2 = await app.fetch(new Request("http://127.0.0.1:8787/api/events/evt-1"), env);
+    const detail2 = (await detailRes2.json()) as { event: EventDetail };
+    expect(detail2.event.summary.transfers[0].toPixKey).toBe("correto@pix.com");
+    expect(detail2.event.summary.transfers[0].toPixKeyError).toBe(false);
   });
 });

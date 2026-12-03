@@ -5,6 +5,7 @@ export interface Participant {
   eventId: string;
   name: string;
   pixKey: string | null;
+  pixKeyError?: boolean;
 }
 
 export interface Expense {
@@ -30,6 +31,7 @@ export interface ParticipantBalance {
   participantId: string;
   name: string;
   pixKey: string | null;
+  pixKeyError?: boolean;
   totalPaidCents: number;
   totalOwedCents: number;
   netCents: number;
@@ -41,6 +43,7 @@ export interface Transfer {
   toId: string;
   toName: string;
   toPixKey: string | null;
+  toPixKeyError?: boolean;
   amountCents: number;
   isPaid: boolean;
   paidAt: string | null;

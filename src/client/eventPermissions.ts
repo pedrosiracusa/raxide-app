@@ -119,3 +119,33 @@ export function filterTransfersForTab<T extends Pick<Transfer, "fromId" | "toId"
   }
   return transfers.filter((t) => t.toId === selectedParticipantId);
 }
+
+/**
+ * Define se o participante atual pode cadastrar sua própria chave Pix (apenas uma vez, quando vazia).
+ */
+export function canRegisterOwnPix({
+  selectedParticipantId,
+  participant,
+}: {
+  selectedParticipantId: string | null;
+  participant: { id: string; pixKey: string | null } | null;
+}): boolean {
+  if (!selectedParticipantId || !participant) return false;
+  if (participant.id !== selectedParticipantId) return false;
+  return !participant.pixKey?.trim();
+}
+
+/**
+ * Define se o participante atual pode sinalizar (ou desmarcar) que sua chave Pix está incorreta.
+ */
+export function canFlagOwnPixError({
+  selectedParticipantId,
+  participant,
+}: {
+  selectedParticipantId: string | null;
+  participant: { id: string; pixKey: string | null } | null;
+}): boolean {
+  if (!selectedParticipantId || !participant) return false;
+  if (participant.id !== selectedParticipantId) return false;
+  return Boolean(participant.pixKey?.trim());
+}

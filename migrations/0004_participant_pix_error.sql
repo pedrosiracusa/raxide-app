@@ -1,0 +1,1 @@
+ALTER TABLE participants ADD COLUMN pix_key_error INTEGER NOT NULL DEFAULT 0;
