@@ -4,7 +4,7 @@ import { formatSettlementForWhatsApp } from "./whatsappSettlement";
 const formatMock = (cents: number) => `R$ ${(cents / 100).toFixed(2).replace(".", ",")}`;
 
 describe("formatSettlementForWhatsApp", () => {
-  it("ordena pagadores alfabeticamente, agrupa múltiplos pagamentos e consolida Pix no fim", () => {
+  it("ordena pagadores alfabeticamente, agrupa pagamentos e inclui chave Pix entre parênteses", () => {
     const text = formatSettlementForWhatsApp(
       {
         title: "Churrasco",
@@ -55,12 +55,13 @@ describe("formatSettlementForWhatsApp", () => {
         "Total gasto: R$ 400,00",
         "",
         "*Quem paga quem:*",
-        "• Ana: *R$ 40,00* para Bia e *R$ 30,00* para Pedro",
-        "• Caio: *R$ 100,00* para Pedro ✅ Pago",
         "",
-        "*Chaves Pix:*",
-        "• Bia: bia@pix",
-        "• Pedro: pedro@pix",
+        "*Ana*",
+        "→ *R$ 40,00* para Bia (bia@pix)",
+        "→ *R$ 30,00* para Pedro (pedro@pix)",
+        "",
+        "*Caio*",
+        "→ *R$ 100,00* para Pedro (pedro@pix) ✅ Pago",
         "",
         "https://pizza.casa199.com.br/e/abc",
       ].join("\n"),
@@ -98,7 +99,9 @@ describe("formatSettlementForWhatsApp", () => {
         "Total gasto: R$ 50,00",
         "",
         "*Quem paga quem:*",
-        "• Ana: *R$ 25,00* para Pedro",
+        "",
+        "*Ana*",
+        "→ *R$ 25,00* para Pedro",
       ].join("\n"),
     );
   });

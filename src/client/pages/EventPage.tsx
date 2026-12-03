@@ -22,6 +22,7 @@ import { api } from "../api";
 import { CopyWhatsAppButton } from "../components/CopyWhatsAppButton";
 import { CurrencyInput } from "../components/ui/CurrencyInput";
 import { Dialog } from "../components/ui/Dialog";
+import { OverlayScreen } from "../components/ui/OverlayScreen";
 import {
   canFlagOwnPixError,
   canRegisterOwnPix,
@@ -117,6 +118,7 @@ export function EventPage() {
   } | null>(null);
   const [confirmStatusDialogOpen, setConfirmStatusDialogOpen] = useState(false);
   const [togglingEventStatus, setTogglingEventStatus] = useState(false);
+  const [personSummaryDialogOpen, setPersonSummaryDialogOpen] = useState(false);
 
   const loadData = useCallback(async () => {
     if (!eventId) return;
@@ -1444,53 +1446,57 @@ export function EventPage() {
                   })}
                     </div>
                   )}
+
+                  <div className="border-t border-slate-100 pt-3 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setPersonSummaryDialogOpen(true)}
+                      className="text-xs font-medium text-emerald-700 hover:underline"
+                    >
+                      Detalhamento por pessoa
+                    </button>
+                  </div>
                 </section>
               );
             })()}
-
-            {/* Tabela de saldos */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900">Resumo por pessoa</h2>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Quanto cada pessoa pagou em despesas, qual foi a sua parte e se recebe ou paga a
-                  diferença.
-                </p>
-              </div>
-              <div className="divide-y divide-slate-100">
-                {event.summary.balances.map((b) => (
-                  <div key={b.participantId} className="py-3 first:pt-1 last:pb-1">
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-                      <span className="text-sm font-medium text-slate-900">{b.name}</span>
-                      <span className="text-xs text-slate-500">
-                        Pagou {formatCents(b.totalPaidCents)} · Sua parte{" "}
-                        {formatCents(b.totalOwedCents)}
-                      </span>
-                    </div>
-                    <p
-                      className={`mt-1 text-right text-sm font-semibold ${
-                        b.netCents > 0
-                          ? "text-emerald-700"
-                          : b.netCents < 0
-                            ? "text-rose-600"
-                            : "text-slate-500"
-                      }`}
-                    >
-                      {b.netCents > 0
-                        ? `Recebe ${formatCents(b.netCents)}`
-                        : b.netCents < 0
-                          ? `Paga ${formatCents(-b.netCents)}`
-                          : "Quitado"}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </section>
           </>
         )}
           </>
         )}
       </div>
+
+      <OverlayScreen
+        open={personSummaryDialogOpen}
+        onClose={() => setPersonSummaryDialogOpen(false)}
+        title="Detalhamento por pessoa"
+        subtitle="Quanto cada pessoa pagou em despesas, qual foi a sua parte e se recebe ou paga a diferença."
+      >
+        <div className="rounded-2xl border border-slate-200 bg-white px-5 py-2 shadow-xs divide-y divide-slate-100">
+          {event.summary.balances.map((b) => (
+            <div key={b.participantId} className="py-3.5">
+              <p className="text-sm font-medium text-slate-900">{b.name}</p>
+              <p className="mt-0.5 text-right text-xs text-slate-500">
+                Pagou {formatCents(b.totalPaidCents)} · Sua parte {formatCents(b.totalOwedCents)}
+              </p>
+              <p
+                className={`mt-0.5 text-right text-sm font-semibold ${
+                  b.netCents > 0
+                    ? "text-emerald-700"
+                    : b.netCents < 0
+                      ? "text-rose-600"
+                      : "text-slate-500"
+                }`}
+              >
+                {b.netCents > 0
+                  ? `Recebe ${formatCents(b.netCents)}`
+                  : b.netCents < 0
+                    ? `Paga ${formatCents(-b.netCents)}`
+                    : "Quitado"}
+              </p>
+            </div>
+          ))}
+        </div>
+      </OverlayScreen>
 
       <Dialog
         open={editPixDialogOpen && Boolean(currentParticipant?.pixKey)}

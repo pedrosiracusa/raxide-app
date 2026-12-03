@@ -38,9 +38,9 @@ O fechamento e o resumo individual SHALL ser visíveis para o administrador em q
 - **WHEN** uma transferência não paga tem `toPixKeyError === true`
 - **THEN** a interface MUST exibir alerta visual para todos os participantes não realizarem o pagamento ainda, ocultar o botão de copiar Pix e bloquear a marcação como pago até a correção pelo administrador
 
-### Requirement: Resumo por pessoa explícito
+### Requirement: Detalhamento por pessoa em tela de overlay
 
-A seção "Resumo por pessoa" SHALL exibir para cada participante quanto pagou em despesas, qual foi a sua parte e, na linha abaixo alinhada à direita, o resultado explícito (`Recebe R$ X`, `Paga R$ Y` ou `Quitado`).
+O card **Fechamento** SHALL disponibilizar um botão **"Detalhamento por pessoa"** na parte inferior que abre uma tela de overlay de página inteira (`OverlayScreen`) exibindo, para cada participante, o nome na primeira linha, `Pagou R$ X · Sua parte R$ Y` alinhado à direita na linha abaixo e o resultado (`Recebe R$ Z`, `Paga R$ Z` ou `Quitado`) alinhado à direita na terceira linha.
 
 ### Requirement: Resumo de fechamento para WhatsApp
 
