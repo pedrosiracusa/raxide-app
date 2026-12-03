@@ -14,6 +14,10 @@ O administrador SHALL poder criar eventos (`POST /api/admin/events`), listar eve
 - **WHEN** o administrador cria um evento com título e lista inicial de participantes
 - **THEN** o sistema MUST gerar um identificador de evento não enumerável, persistir evento e participantes no D1 e retornar o evento criado
 
+#### Scenario: Confirmação explícita para fechar ou abrir evento
+- **WHEN** o administrador aciona o botão explícito **"Fechar evento"** / **"Abrir evento"** ou o ícone de cadeado no cabeçalho
+- **THEN** a interface MUST exibir um `Dialog` de confirmação antes de chamar `PATCH /api/admin/events/:eventId/status`
+
 ### Requirement: Gestão administrativa de participantes
 
 O administrador SHALL poder adicionar (`POST /api/admin/events/:eventId/participants`), editar nome e chave Pix (`PATCH /api/admin/events/:eventId/participants/:participantId`) e remover participantes (`DELETE /api/admin/events/:eventId/participants/:participantId`).

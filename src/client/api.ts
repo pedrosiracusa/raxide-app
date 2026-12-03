@@ -1,4 +1,10 @@
-import type { AdminEventListItem, EventDetail, EventStatus, Participant } from "../shared/types";
+import type {
+  AdminEventListItem,
+  EventDetail,
+  EventStatus,
+  Participant,
+  SettlementMode,
+} from "../shared/types";
 
 class ApiError extends Error {
   status: number;
@@ -80,6 +86,15 @@ export const api = {
     request<{ id: string; status: EventStatus }>(`/api/admin/events/${eventId}/status`, {
       method: "PATCH",
       body: JSON.stringify({ status }),
+    }),
+
+  updateSettlementMode: (
+    eventId: string,
+    payload: { settlementMode: SettlementMode; centralParticipantId?: string | null },
+  ) =>
+    request<{ event: EventDetail }>(`/api/admin/events/${eventId}/settlement-mode`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
     }),
 
   deleteEvent: (eventId: string) =>

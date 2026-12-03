@@ -8,11 +8,23 @@ Cálculo determinístico de rateios e saldos líquidos em centavos, algoritmo de
 
 ### Requirement: Cálculo determinístico de rateio e minimização de transferências
 
-O módulo compartilhado `src/shared/settlement.ts` SHALL calcular rateios por despesa em centavos inteiros com distribuição determinística de restos de centavos, garantindo a invariante `soma(saldos) === 0` e gerando o menor conjunto de transferências entre devedores e credores.
+O módulo compartilhado `src/shared/settlement.ts` SHALL calcular rateios por despesa em centavos inteiros com distribuição determinística de restos de centavos, garantindo a invariante `soma(saldos) === 0` e gerando as transferências conforme o modo configurado do evento (`minimized` ou `centralized`).
 
 #### Scenario: Divisão com resto de centavos entre múltiplas despesas
 - **WHEN** despesas têm valores não divisíveis exatamente pelo número de participantes do rateio
 - **THEN** os centavos extras MUST ser distribuídos de forma determinística e justa entre os participantes, mantendo a soma exata das despesas
+
+#### Scenario: Divisão centralizada em um participante escolhido pelo administrador
+- **WHEN** o administrador configura `settlementMode = "centralized"` com um `centralParticipantId` válido via `PATCH /api/admin/events/:eventId/settlement-mode` enquanto o evento está `open`
+- **THEN** o sistema MUST gerar apenas transferências entre cada participante com saldo diferente de zero e a pessoa central (abatendo valores devidos/a receber pelo saldo líquido de cada um)
+
+#### Scenario: Bloqueio de alteração do modo de divisão após o fechamento
+- **WHEN** o evento está com `status = "closed"` e o administrador envia `PATCH /api/admin/events/:eventId/settlement-mode`
+- **THEN** o Worker MUST rejeitar com status `403` e a interface não deve exibir o seletor de modo de divisão
+
+#### Scenario: Recomendação automática da melhor pessoa central e confirmação na UI
+- **WHEN** o administrador seleciona divisão centralizada ou altera a pessoa central enquanto o evento está `open`
+- **THEN** o sistema SHALL recomendar o participante com saldo diferente de zero e maior saldo positivo a receber (independentemente de possuir chave Pix) e exigir confirmação via `Dialog` antes de recalcular as transferências sem recarregar a página
 
 ### Requirement: Visibilidade do fechamento e marcação de transferências pagas
 
@@ -25,6 +37,10 @@ O fechamento e o resumo individual SHALL ser visíveis para o administrador em q
 #### Scenario: Pendência visual quando o recebedor sinaliza chave Pix incorreta
 - **WHEN** uma transferência não paga tem `toPixKeyError === true`
 - **THEN** a interface MUST exibir alerta visual para todos os participantes não realizarem o pagamento ainda, ocultar o botão de copiar Pix e bloquear a marcação como pago até a correção pelo administrador
+
+### Requirement: Resumo por pessoa explícito
+
+A seção "Resumo por pessoa" SHALL exibir para cada participante quanto pagou em despesas, qual foi a sua parte e, na linha abaixo alinhada à direita, o resultado explícito (`Recebe R$ X`, `Paga R$ Y` ou `Quitado`).
 
 ### Requirement: Resumo de fechamento para WhatsApp
 

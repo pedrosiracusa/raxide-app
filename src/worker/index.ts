@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { getCookie } from "hono/cookie";
-import type { EventStatus } from "../shared/types";
+import type { EventStatus, SettlementMode } from "../shared/types";
 import {
   buildSessionCookieHeader,
   isSecureRequest,
@@ -234,6 +234,61 @@ app.patch("/api/admin/events/:eventId/status", async (c) => {
   }
 
   return c.json({ id: eventId, status: body.status });
+});
+
+app.patch("/api/admin/events/:eventId/settlement-mode", async (c) => {
+  const eventId = c.req.param("eventId");
+  const body = await c.req.json<{
+    settlementMode?: SettlementMode;
+    centralParticipantId?: string | null;
+  }>();
+
+  if (body.settlementMode !== "minimized" && body.settlementMode !== "centralized") {
+    return c.json({ error: "Modo de divisão inválido" }, 400);
+  }
+
+  const event = await c.env.DB.prepare("SELECT id, status FROM events WHERE id = ?")
+    .bind(eventId)
+    .first<{ id: string; status: EventStatus }>();
+  if (!event) {
+    return c.json({ error: "Evento não encontrado" }, 404);
+  }
+  if (event.status === "closed") {
+    return c.json({ error: "Reabra o evento para alterar o modo de divisão." }, 403);
+  }
+
+  let centralParticipantId: string | null = null;
+  if (body.settlementMode === "centralized") {
+    const candidateId = body.centralParticipantId?.trim() || "";
+    if (!candidateId) {
+      return c.json(
+        { error: "Selecione a pessoa central para a divisão centralizada." },
+        400,
+      );
+    }
+    const participant = await c.env.DB.prepare(
+      "SELECT id FROM participants WHERE id = ? AND event_id = ?",
+    )
+      .bind(candidateId, eventId)
+      .first<{ id: string }>();
+    if (!participant) {
+      return c.json({ error: "Participante central não encontrado neste evento." }, 400);
+    }
+    centralParticipantId = candidateId;
+  }
+
+  const res = await c.env.DB.prepare(
+    "UPDATE events SET settlement_mode = ?, central_participant_id = ? WHERE id = ?",
+  )
+    .bind(body.settlementMode, centralParticipantId, eventId)
+    .run();
+
+  if (res.meta.changes === 0) {
+    return c.json({ error: "Evento não encontrado" }, 404);
+  }
+
+  const updated = await getEventDetail(c.env.DB, eventId);
+  return c.json({ event: updated });
 });
 
 app.delete("/api/admin/events/:eventId", async (c) => {
@@ -515,6 +570,9 @@ app.delete("/api/admin/events/:eventId/participants/:participantId", async (c) =
   }
 
   await c.env.DB.batch([
+    c.env.DB.prepare(
+      "UPDATE events SET settlement_mode = 'minimized', central_participant_id = NULL WHERE id = ? AND central_participant_id = ?",
+    ).bind(eventId, participantId),
     c.env.DB.prepare(
       "DELETE FROM settlement_payments WHERE event_id = ? AND (from_id = ? OR to_id = ?)",
     ).bind(eventId, participantId, participantId),

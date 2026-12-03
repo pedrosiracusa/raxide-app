@@ -9,6 +9,8 @@ interface EventRow {
   title: string;
   description: string | null;
   status: "open" | "closed";
+  settlement_mode: "minimized" | "centralized";
+  central_participant_id: string | null;
   created_at: string;
 }
 
@@ -45,6 +47,8 @@ function createMockD1() {
       title: "Churrasco",
       description: null,
       status: "open",
+      settlement_mode: "minimized",
+      central_participant_id: null,
       created_at: "2026-11-30T12:00:00.000Z",
     },
   ];
@@ -70,7 +74,10 @@ function createMockD1() {
       return { results: [], success: true };
     }
 
-    if (normalized === "SELECT id, title, description, status, created_at FROM events WHERE id = ?") {
+    if (
+      normalized ===
+      "SELECT id, title, description, status, settlement_mode, central_participant_id, created_at FROM events WHERE id = ?"
+    ) {
       return { results: events.filter((e) => e.id === params[0]), success: true };
     }
 
@@ -111,6 +118,33 @@ function createMockD1() {
 
     if (
       normalized ===
+      "UPDATE events SET settlement_mode = ?, central_participant_id = ? WHERE id = ?"
+    ) {
+      const ev = events.find((e) => e.id === params[2]);
+      if (!ev) {
+        return { results: [], success: true, meta: { changes: 0 } };
+      }
+      ev.settlement_mode = params[0] as "minimized" | "centralized";
+      ev.central_participant_id = (params[1] as string | null) ?? null;
+      return { results: [], success: true, meta: { changes: 1 } };
+    }
+
+    if (
+      normalized ===
+      "UPDATE events SET settlement_mode = 'minimized', central_participant_id = NULL WHERE id = ? AND central_participant_id = ?"
+    ) {
+      const ev = events.find(
+        (e) => e.id === params[0] && e.central_participant_id === params[1],
+      );
+      if (ev) {
+        ev.settlement_mode = "minimized";
+        ev.central_participant_id = null;
+      }
+      return { results: [], success: true };
+    }
+
+    if (
+      normalized ===
       "INSERT INTO events (id, title, description, status, created_at) VALUES (?, ?, ?, 'open', ?)"
     ) {
       events.push({
@@ -118,6 +152,8 @@ function createMockD1() {
         title: String(params[1]),
         description: (params[2] as string | null) ?? null,
         status: "open",
+        settlement_mode: "minimized",
+        central_participant_id: null,
         created_at: String(params[3]),
       });
       return { results: [], success: true };
@@ -1265,5 +1301,119 @@ describe("Worker API - rateio automático e seleção de pagador pelo admin", ()
     const detail2 = (await detailRes2.json()) as { event: EventDetail };
     expect(detail2.event.summary.transfers[0].toPixKey).toBe("correto@pix.com");
     expect(detail2.event.summary.transfers[0].toPixKeyError).toBe(false);
+  });
+
+  it("permite ao admin configurar divisão centralizada e recalcula transferências", async () => {
+    const { env, cookie } = await createAdminEnv();
+
+    // Adiciona p3
+    const addP3 = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/admin/events/evt-1/participants", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ name: "Caio" }),
+      }),
+      env,
+    );
+    const { participant: p3 } = (await addP3.json()) as { participant: { id: string } };
+
+    // Despesa de p2 dividida entre p2 e p3 (p1 não participa)
+    await app.fetch(
+      new Request("http://127.0.0.1:8787/api/events/evt-1/expenses", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Participant-Id": "p2",
+        },
+        body: JSON.stringify({
+          description: "Bebidas",
+          amountCents: 6000,
+          paidById: "p2",
+          splitAmongIds: ["p2", p3.id],
+        }),
+      }),
+      env,
+    );
+
+    // Sem auth admin -> 401
+    const unauth = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/admin/events/evt-1/settlement-mode", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settlementMode: "centralized", centralParticipantId: "p1" }),
+      }),
+      env,
+    );
+    expect(unauth.status).toBe(401);
+
+    // Participante central inválido -> 400
+    const invalidRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/admin/events/evt-1/settlement-mode", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ settlementMode: "centralized", centralParticipantId: "nao-existe" }),
+      }),
+      env,
+    );
+    expect(invalidRes.status).toBe(400);
+
+    // Configura divisão centralizada em p1
+    const setCentralRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/admin/events/evt-1/settlement-mode", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ settlementMode: "centralized", centralParticipantId: "p1" }),
+      }),
+      env,
+    );
+    expect(setCentralRes.status).toBe(200);
+
+    // GET /api/events/evt-1 agora retorna transferências centralizadas em p1
+    const detailRes = await app.fetch(new Request("http://127.0.0.1:8787/api/events/evt-1"), env);
+    const detail = (await detailRes.json()) as { event: EventDetail };
+    expect(detail.event.settlementMode).toBe("centralized");
+    expect(detail.event.centralParticipantId).toBe("p1");
+    expect(detail.event.summary.transfers).toEqual([
+      expect.objectContaining({ fromId: p3.id, toId: "p1", amountCents: 3000 }),
+      expect.objectContaining({ fromId: "p1", toId: "p2", amountCents: 3000 }),
+    ]);
+
+    // Volta para modo mínimo
+    const resetRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/admin/events/evt-1/settlement-mode", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ settlementMode: "minimized" }),
+      }),
+      env,
+    );
+    expect(resetRes.status).toBe(200);
+
+    const detailRes2 = await app.fetch(new Request("http://127.0.0.1:8787/api/events/evt-1"), env);
+    const detail2 = (await detailRes2.json()) as { event: EventDetail };
+    expect(detail2.event.settlementMode).toBe("minimized");
+    expect(detail2.event.centralParticipantId).toBeNull();
+    expect(detail2.event.summary.transfers).toEqual([
+      expect.objectContaining({ fromId: p3.id, toId: "p2", amountCents: 3000 }),
+    ]);
+
+    // Fecha o evento -> não permite mais alterar modo de divisão (403)
+    await app.fetch(
+      new Request("http://127.0.0.1:8787/api/admin/events/evt-1/status", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ status: "closed" }),
+      }),
+      env,
+    );
+    const lockedRes = await app.fetch(
+      new Request("http://127.0.0.1:8787/api/admin/events/evt-1/settlement-mode", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ settlementMode: "centralized", centralParticipantId: "p1" }),
+      }),
+      env,
+    );
+    expect(lockedRes.status).toBe(403);
   });
 });

@@ -5,6 +5,7 @@ import type {
   EventStatus,
   Expense,
   Participant,
+  SettlementMode,
   SettlementPaymentRecord,
 } from "../shared/types";
 
@@ -81,13 +82,17 @@ export async function listEventsByIds(
 
 export async function getEventDetail(db: D1Database, eventId: string): Promise<EventDetail | null> {
   const eventRow = await db
-    .prepare("SELECT id, title, description, status, created_at FROM events WHERE id = ?")
+    .prepare(
+      "SELECT id, title, description, status, settlement_mode, central_participant_id, created_at FROM events WHERE id = ?",
+    )
     .bind(eventId)
     .first<{
       id: string;
       title: string;
       description: string | null;
       status: EventStatus;
+      settlement_mode: SettlementMode;
+      central_participant_id: string | null;
       created_at: string;
     }>();
 
@@ -177,13 +182,21 @@ export async function getEventDetail(db: D1Database, eventId: string): Promise<E
     paidAt: r.paid_at,
   }));
 
-  const summary = calculateEventSummary(participants, expenses, paidRecords);
+  const settlementMode: SettlementMode = eventRow.settlement_mode ?? "minimized";
+  const centralParticipantId = eventRow.central_participant_id ?? null;
+
+  const summary = calculateEventSummary(participants, expenses, paidRecords, {
+    mode: settlementMode,
+    centralParticipantId,
+  });
 
   return {
     id: eventRow.id,
     title: eventRow.title,
     description: eventRow.description ?? null,
     status: eventRow.status,
+    settlementMode,
+    centralParticipantId,
     createdAt: eventRow.created_at,
     participants,
     expenses,

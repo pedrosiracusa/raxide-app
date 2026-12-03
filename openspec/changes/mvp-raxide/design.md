@@ -33,7 +33,7 @@ Restrições principais:
 
 ### 2. Banco de dados Cloudflare D1 (SQLite) com 5 tabelas
 - **Decisão**: Schema relacional simples com valores monetários sempre em `INTEGER` (`amount_cents`):
-  - `events (id TEXT PK, title TEXT, description TEXT, status TEXT, created_at TEXT)`
+  - `events (id TEXT PK, title TEXT, description TEXT, status TEXT, settlement_mode TEXT, central_participant_id TEXT, created_at TEXT)`
   - `participants (id TEXT PK, event_id TEXT FK, name TEXT, pix_key TEXT, pix_key_error INTEGER NOT NULL DEFAULT 0)`
   - `expenses (id TEXT PK, event_id TEXT FK, paid_by_id TEXT FK, description TEXT, amount_cents INTEGER, created_at TEXT, split_all INTEGER DEFAULT 0)`
   - `expense_participants (expense_id TEXT FK, participant_id TEXT FK, PK(expense_id, participant_id))`
@@ -60,7 +60,9 @@ Restrições principais:
 ### 5. Algoritmo de Fechamento (`shared/settlement.ts`)
 - **Decisão**: Módulo TypeScript puro compartilhado (sem dependências de DOM ou Workers) com duas etapas determinísticas:
   1. **Rateio por despesa**: As despesas são ordenadas por `createdAt` e `id`. Para cada despesa com `K` participantes selecionados, ordena-se por menor quantidade de centavos extras já recebidos (`extraCentCount`, desempatando por `id`), atribuindo `base + 1` aos `remainder` primeiros e `base` aos demais.
-  2. **Minimização de transferências**: Calcula `net = totalPaid - totalOwed` para cada participante. Separa devedores (`net < 0`) e credores (`net > 0`), ordenados por maior valor absoluto (com desempate determinístico por `id`), casando `min(|debt|, credit)` iterativamente até zerar todos os saldos.
+  2. **Transferências (`minimized` ou `centralized`)**:
+     - No modo `minimized` (padrão): calcula `net = totalPaid - totalOwed`, separa devedores (`net < 0`) e credores (`net > 0`) ordenados por maior valor absoluto e casa `min(|debt|, credit)` iterativamente até zerar todos os saldos.
+     - No modo `centralized`: escolhido pelo admin enquanto o evento está `open` (`PATCH /api/admin/events/:eventId/settlement-mode`), todos os participantes com `net < 0` pagam à pessoa central e a pessoa central paga todos com `net > 0` (abatendo valores devidos/a receber pelo saldo líquido). `recommendCentralParticipantId` sugere quem tem saldo diferente de zero e maior saldo positivo a receber.
 - **Rationale**: Garante invariante `sum(net) === 0`, no máximo `N - 1` transferências, distribuição justa de centavos de resto entre múltiplos gastos e resultado 100% reproduzível entre backend e testes unitários.
 
 ### 6. UI com Componentes Compartilhados, Listagem Reutilizável e Proteção contra Indexação

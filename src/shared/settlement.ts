@@ -3,9 +3,15 @@ import type {
   Expense,
   Participant,
   ParticipantBalance,
+  SettlementMode,
   SettlementPaymentRecord,
   Transfer,
 } from "./types";
+
+export interface SettlementOptions {
+  mode?: SettlementMode;
+  centralParticipantId?: string | null;
+}
 
 interface LedgerEntry {
   id: string;
@@ -13,12 +19,14 @@ interface LedgerEntry {
 }
 
 /**
- * Calcula saldos individuais e o menor conjunto de transferências em centavos inteiros.
+ * Calcula saldos individuais e as transferências em centavos inteiros
+ * (modo mínimo ou centralizado em um participante).
  */
 export function calculateEventSummary(
   participants: Participant[],
   expenses: Expense[],
   paidRecords: SettlementPaymentRecord[] = [],
+  options: SettlementOptions = {},
 ): EventSummary {
   const participantMap = new Map<string, Participant>();
   const paidMap = new Map<string, number>();
@@ -97,7 +105,14 @@ export function calculateEventSummary(
     );
   }
 
-  const rawTransfers = minimizeTransfers(balances);
+  const useCentralized =
+    options.mode === "centralized" &&
+    Boolean(options.centralParticipantId) &&
+    participantMap.has(options.centralParticipantId!);
+
+  const rawTransfers = useCentralized
+    ? centralizeTransfers(balances, options.centralParticipantId!)
+    : minimizeTransfers(balances);
 
   const transfers: Transfer[] = rawTransfers.map((t) => {
     const from = participantMap.get(t.fromId)!;
@@ -180,4 +195,65 @@ function minimizeTransfers(
   }
 
   return result;
+}
+
+function centralizeTransfers(
+  balances: ParticipantBalance[],
+  centralParticipantId: string,
+): Array<{ fromId: string; toId: string; amountCents: number }> {
+  const incoming: Array<{ fromId: string; toId: string; amountCents: number }> = [];
+  const outgoing: Array<{ fromId: string; toId: string; amountCents: number }> = [];
+
+  for (const b of balances) {
+    if (b.participantId === centralParticipantId) continue;
+    if (b.netCents < 0) {
+      incoming.push({
+        fromId: b.participantId,
+        toId: centralParticipantId,
+        amountCents: -b.netCents,
+      });
+    } else if (b.netCents > 0) {
+      outgoing.push({
+        fromId: centralParticipantId,
+        toId: b.participantId,
+        amountCents: b.netCents,
+      });
+    }
+  }
+
+  incoming.sort(
+    (a, b) => b.amountCents - a.amountCents || a.fromId.localeCompare(b.fromId),
+  );
+  outgoing.sort(
+    (a, b) => b.amountCents - a.amountCents || a.toId.localeCompare(b.toId),
+  );
+
+  return [...incoming, ...outgoing];
+}
+
+/**
+ * Recomenda o melhor participante para centralizar os pagamentos:
+ * prioriza quem tem saldo diferente de zero e o maior saldo positivo a receber,
+ * reduzindo o volume total movimentado e a quantidade de Pix de saída.
+ */
+export function recommendCentralParticipantId(
+  balances: ParticipantBalance[],
+): string | null {
+  if (balances.length === 0) return null;
+
+  const sorted = [...balances].sort((a, b) => {
+    const aActive = a.netCents !== 0 ? 1 : 0;
+    const bActive = b.netCents !== 0 ? 1 : 0;
+    if (aActive !== bActive) return bActive - aActive;
+
+    const aCreditor = a.netCents > 0 ? 1 : 0;
+    const bCreditor = b.netCents > 0 ? 1 : 0;
+    if (aCreditor !== bCreditor) return bCreditor - aCreditor;
+
+    if (a.netCents !== b.netCents) return b.netCents - a.netCents;
+
+    return a.participantId.localeCompare(b.participantId);
+  });
+
+  return sorted[0].participantId;
 }

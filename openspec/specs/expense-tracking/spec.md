@@ -16,7 +16,7 @@ O participante SHALL se identificar na lista do evento (salvando `selectedPartic
 
 ### Requirement: Registro, edição e exclusão de despesas com rateio seletivo
 
-Participantes identificados e o administrador SHALL poder lançar (`POST /api/events/:eventId/expenses`), editar (`PUT /api/events/:eventId/expenses/:expenseId`) e excluir (`DELETE /api/events/:eventId/expenses/:expenseId`) despesas em centavos inteiros, escolhendo os participantes incluídos no rateio.
+Participantes identificados e o administrador SHALL poder lançar (`POST /api/events/:eventId/expenses`, a partir do botão **"Lançar despesa"** no cabeçalho do card **Despesas**), editar (`PUT /api/events/:eventId/expenses/:expenseId`) e excluir (`DELETE /api/events/:eventId/expenses/:expenseId`) despesas em centavos inteiros, escolhendo os participantes incluídos no rateio.
 
 #### Scenario: Restrição de edição e exclusão para não-admin
 - **WHEN** um não-admin tenta editar ou excluir uma despesa paga por outro participante ou em um evento `closed`

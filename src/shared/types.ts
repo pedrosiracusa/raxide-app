@@ -1,4 +1,5 @@
 export type EventStatus = "open" | "closed";
+export type SettlementMode = "minimized" | "centralized";
 
 export interface Participant {
   id: string;
@@ -60,6 +61,8 @@ export interface EventDetail {
   title: string;
   description: string | null;
   status: EventStatus;
+  settlementMode?: SettlementMode;
+  centralParticipantId?: string | null;
   createdAt: string;
   participants: Participant[];
   expenses: Expense[];

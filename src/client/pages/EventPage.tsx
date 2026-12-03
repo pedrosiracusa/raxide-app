@@ -16,7 +16,8 @@ import {
   UserCog,
   UserPlus,
 } from "lucide-react";
-import type { EventDetail, Expense, Transfer } from "../../shared/types";
+import type { EventDetail, Expense, SettlementMode, Transfer } from "../../shared/types";
+import { recommendCentralParticipantId } from "../../shared/settlement";
 import { api } from "../api";
 import { CopyWhatsAppButton } from "../components/CopyWhatsAppButton";
 import { CurrencyInput } from "../components/ui/CurrencyInput";
@@ -109,6 +110,13 @@ export function EventPage() {
   const [editPixValue, setEditPixValue] = useState("");
   const [editPixError, setEditPixError] = useState<string | null>(null);
   const [togglingPixError, setTogglingPixError] = useState(false);
+  const [savingSettlementMode, setSavingSettlementMode] = useState(false);
+  const [pendingSettlementChange, setPendingSettlementChange] = useState<{
+    mode: SettlementMode;
+    centralParticipantId: string | null;
+  } | null>(null);
+  const [confirmStatusDialogOpen, setConfirmStatusDialogOpen] = useState(false);
+  const [togglingEventStatus, setTogglingEventStatus] = useState(false);
 
   const loadData = useCallback(async () => {
     if (!eventId) return;
@@ -524,6 +532,57 @@ export function EventPage() {
     }
   }
 
+  function requestSettlementModeChange(
+    mode: SettlementMode,
+    centralId?: string | null,
+  ) {
+    if (!event) return;
+    const resolvedCentralId =
+      mode === "centralized"
+        ? centralId ||
+          event.centralParticipantId ||
+          recommendCentralParticipantId(event.summary.balances) ||
+          selectedParticipantId ||
+          event.participants[0]?.id ||
+          null
+        : null;
+
+    if (mode === "centralized" && !resolvedCentralId) {
+      setError("Adicione pelo menos um participante para usar a divisão centralizada.");
+      return;
+    }
+
+    const currentMode: SettlementMode = event.settlementMode ?? "minimized";
+    const currentCentralId = event.centralParticipantId ?? null;
+    if (mode === currentMode && resolvedCentralId === currentCentralId) {
+      return;
+    }
+
+    setPendingSettlementChange({
+      mode,
+      centralParticipantId: resolvedCentralId,
+    });
+  }
+
+  async function confirmSettlementModeChange() {
+    if (!event || !pendingSettlementChange) return;
+
+    setSavingSettlementMode(true);
+    setError(null);
+    try {
+      const res = await api.updateSettlementMode(event.id, {
+        settlementMode: pendingSettlementChange.mode,
+        centralParticipantId: pendingSettlementChange.centralParticipantId,
+      });
+      setEvent(res.event);
+      setPendingSettlementChange(null);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSavingSettlementMode(false);
+    }
+  }
+
   async function handleSaveEventDetails(e: React.FormEvent) {
     e.preventDefault();
     if (!event) return;
@@ -556,14 +615,19 @@ export function EventPage() {
     }
   }
 
-  async function handleToggleEventStatus() {
+  async function confirmToggleEventStatus() {
     if (!event || !isAdmin) return;
     const nextStatus = event.status === "open" ? "closed" : "open";
+    setTogglingEventStatus(true);
+    setError(null);
     try {
       await api.updateEventStatus(event.id, nextStatus);
       setEvent({ ...event, status: nextStatus });
+      setConfirmStatusDialogOpen(false);
     } catch (err) {
       setError((err as Error).message);
+    } finally {
+      setTogglingEventStatus(false);
     }
   }
 
@@ -754,10 +818,10 @@ export function EventPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={handleToggleEventStatus}
+                  onClick={() => setConfirmStatusDialogOpen(true)}
                   className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
-                  title={event.status === "open" ? "Encerrar evento" : "Reabrir evento"}
-                  aria-label={event.status === "open" ? "Encerrar evento" : "Reabrir evento"}
+                  title={event.status === "open" ? "Fechar evento" : "Abrir evento"}
+                  aria-label={event.status === "open" ? "Fechar evento" : "Abrir evento"}
                 >
                   {event.status === "open" ? (
                     <LockOpen className="h-4 w-4" />
@@ -952,16 +1016,29 @@ export function EventPage() {
           </div>
         )}
 
-        {/* Ação principal de lançar despesa */}
-        {canModifyExpenses ? (
+        {/* Ação administrativa de status / aviso de evento encerrado */}
+        {isAdmin ? (
           <div className="flex justify-end">
             <button
               type="button"
-              onClick={openNewExpenseDialog}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white shadow-xs hover:bg-emerald-700 sm:w-auto"
+              onClick={() => setConfirmStatusDialogOpen(true)}
+              className={`inline-flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium shadow-2xs transition sm:w-auto ${
+                event.status === "open"
+                  ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                  : "border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+              }`}
             >
-              <Plus className="h-4 w-4" />
-              Lançar despesa
+              {event.status === "open" ? (
+                <>
+                  <Lock className="h-4 w-4" />
+                  Fechar evento
+                </>
+              ) : (
+                <>
+                  <LockOpen className="h-4 w-4" />
+                  Abrir evento
+                </>
+              )}
             </button>
           </div>
         ) : (
@@ -988,8 +1065,20 @@ export function EventPage() {
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-lg font-semibold text-slate-900">Despesas</h2>
-                {selectedParticipantId && (
-                  <div className="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-medium">
+                {canModifyExpenses && (
+                  <button
+                    type="button"
+                    onClick={openNewExpenseDialog}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-medium text-white shadow-xs hover:bg-emerald-700 sm:text-sm"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Lançar despesa
+                  </button>
+                )}
+              </div>
+
+              {selectedParticipantId && (
+                <div className="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-medium">
                     <button
                       type="button"
                       onClick={() => setExpenseTab("mine")}
@@ -1014,7 +1103,6 @@ export function EventPage() {
                     </button>
                   </div>
                 )}
-              </div>
 
               {visibleExpenses.length === 0 ? (
                 <p className="text-sm text-slate-500">
@@ -1103,16 +1191,93 @@ export function EventPage() {
                 selectedParticipantId,
               );
 
+              const centralParticipant = event.centralParticipantId
+                ? participantMap.get(event.centralParticipantId) ?? null
+                : null;
+              const currentMode: SettlementMode = event.settlementMode ?? "minimized";
+              const recommendedCentralId = recommendCentralParticipantId(event.summary.balances);
+
               return (
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-lg font-semibold text-slate-900">Fechamento</h2>
+                    <div>
+                      <h2 className="text-lg font-semibold text-slate-900">Fechamento</h2>
+                      {currentMode === "centralized" && centralParticipant && (
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          Divisão centralizada em{" "}
+                          <strong className="text-slate-700">{centralParticipant.name}</strong>{" "}
+                          (recebe todos os Pix e paga quem precisa receber).
+                        </p>
+                      )}
+                    </div>
                     <CopyWhatsAppButton
                       event={event}
                       copied={copiedKey === "whatsapp-settlement"}
                       onCopy={(text) => void copyText(text, "whatsapp-settlement")}
                     />
                   </div>
+
+                  {isAdmin && event.status === "open" && event.participants.length > 0 && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-slate-700">
+                          Modo de divisão
+                        </span>
+                        <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-xs font-medium">
+                          <button
+                            type="button"
+                            disabled={savingSettlementMode}
+                            onClick={() => requestSettlementModeChange("minimized")}
+                            className={`rounded-md px-2.5 py-1 transition disabled:opacity-50 ${
+                              currentMode === "minimized"
+                                ? "bg-white text-slate-900 shadow-2xs"
+                                : "text-slate-600 hover:text-slate-900"
+                            }`}
+                          >
+                            Divisão mínima
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingSettlementMode}
+                            onClick={() => requestSettlementModeChange("centralized")}
+                            className={`rounded-md px-2.5 py-1 transition disabled:opacity-50 ${
+                              currentMode === "centralized"
+                                ? "bg-white text-slate-900 shadow-2xs"
+                                : "text-slate-600 hover:text-slate-900"
+                            }`}
+                          >
+                            Divisão centralizada
+                          </button>
+                        </div>
+                      </div>
+                      {currentMode === "centralized" && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label
+                            htmlFor="central-participant-select"
+                            className="text-xs text-slate-600"
+                          >
+                            Pessoa central:
+                          </label>
+                          <select
+                            id="central-participant-select"
+                            disabled={savingSettlementMode}
+                            value={event.centralParticipantId ?? ""}
+                            onChange={(e) =>
+                              requestSettlementModeChange("centralized", e.target.value)
+                            }
+                            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 focus:border-emerald-500 focus:outline-none disabled:opacity-50"
+                          >
+                            {event.participants.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                                {p.id === recommendedCentralId ? " (Recomendado)" : ""}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {selectedParticipantId && sortedTransfers.length > 0 && (
                     <div className="grid w-full grid-cols-3 rounded-xl bg-slate-100 p-1 text-[11px] font-medium sm:inline-flex sm:w-auto sm:text-xs">
@@ -1285,42 +1450,40 @@ export function EventPage() {
 
             {/* Tabela de saldos */}
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
-              <h2 className="text-base font-semibold text-slate-900">Resumo por pessoa</h2>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-xs text-slate-500">
-                      <th className="py-2 font-medium">Pessoa</th>
-                      <th className="py-2 text-right font-medium">Pagou</th>
-                      <th className="py-2 text-right font-medium">Parte</th>
-                      <th className="py-2 text-right font-medium">Saldo</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {event.summary.balances.map((b) => (
-                      <tr key={b.participantId}>
-                        <td className="py-2 font-medium text-slate-900">{b.name}</td>
-                        <td className="py-2 text-right text-slate-600">
-                          {formatCents(b.totalPaidCents)}
-                        </td>
-                        <td className="py-2 text-right text-slate-600">
-                          {formatCents(b.totalOwedCents)}
-                        </td>
-                        <td
-                          className={`py-2 text-right font-semibold ${
-                            b.netCents > 0
-                              ? "text-emerald-700"
-                              : b.netCents < 0
-                                ? "text-rose-600"
-                                : "text-slate-500"
-                          }`}
-                        >
-                          {b.netCents > 0 ? `+${formatCents(b.netCents)}` : formatCents(b.netCents)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">Resumo por pessoa</h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Quanto cada pessoa pagou em despesas, qual foi a sua parte e se recebe ou paga a
+                  diferença.
+                </p>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {event.summary.balances.map((b) => (
+                  <div key={b.participantId} className="py-3 first:pt-1 last:pb-1">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                      <span className="text-sm font-medium text-slate-900">{b.name}</span>
+                      <span className="text-xs text-slate-500">
+                        Pagou {formatCents(b.totalPaidCents)} · Sua parte{" "}
+                        {formatCents(b.totalOwedCents)}
+                      </span>
+                    </div>
+                    <p
+                      className={`mt-1 text-right text-sm font-semibold ${
+                        b.netCents > 0
+                          ? "text-emerald-700"
+                          : b.netCents < 0
+                            ? "text-rose-600"
+                            : "text-slate-500"
+                      }`}
+                    >
+                      {b.netCents > 0
+                        ? `Recebe ${formatCents(b.netCents)}`
+                        : b.netCents < 0
+                          ? `Paga ${formatCents(-b.netCents)}`
+                          : "Quitado"}
+                    </p>
+                  </div>
+                ))}
               </div>
             </section>
           </>
@@ -1926,6 +2089,96 @@ export function EventPage() {
             {deletingExpense ? "Apagando..." : "Apagar despesa"}
           </button>
         </div>
+      </Dialog>
+
+      <Dialog
+        open={confirmStatusDialogOpen}
+        onClose={() => {
+          if (!togglingEventStatus) setConfirmStatusDialogOpen(false);
+        }}
+        title={event.status === "open" ? "Fechar evento?" : "Abrir evento?"}
+        disableClose={togglingEventStatus}
+      >
+        <p className="text-sm text-slate-600">
+          {event.status === "open"
+            ? "Ao fechar o evento, o fechamento ficará visível para todos os participantes e não será mais possível lançar gastos nem alterar o modo de divisão."
+            : "Ao abrir o evento, os participantes voltarão a poder lançar gastos e você poderá alterar o modo de divisão."}
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            disabled={togglingEventStatus}
+            onClick={() => setConfirmStatusDialogOpen(false)}
+            className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            disabled={togglingEventStatus}
+            onClick={() => void confirmToggleEventStatus()}
+            className={`rounded-xl px-4 py-2 text-sm font-medium text-white disabled:opacity-50 ${
+              event.status === "open"
+                ? "bg-amber-600 hover:bg-amber-700"
+                : "bg-emerald-600 hover:bg-emerald-700"
+            }`}
+          >
+            {togglingEventStatus
+              ? "Salvando..."
+              : event.status === "open"
+                ? "Fechar evento"
+                : "Abrir evento"}
+          </button>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(pendingSettlementChange)}
+        onClose={() => {
+          if (!savingSettlementMode) setPendingSettlementChange(null);
+        }}
+        title="Alterar modo de divisão"
+        disableClose={savingSettlementMode}
+      >
+        {pendingSettlementChange && (
+          <>
+            <p className="text-sm text-slate-600">
+              {pendingSettlementChange.mode === "centralized" ? (
+                <>
+                  Deseja alterar o fechamento para <strong>divisão centralizada</strong> em{" "}
+                  <strong>
+                    {participantMap.get(pendingSettlementChange.centralParticipantId ?? "")?.name ??
+                      "pessoa selecionada"}
+                  </strong>
+                  ? As transferências serão recalculadas para passar por essa pessoa.
+                </>
+              ) : (
+                <>
+                  Deseja alterar o fechamento para <strong>divisão mínima</strong>? As
+                  transferências serão recalculadas para o menor número possível de pagamentos.
+                </>
+              )}
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={savingSettlementMode}
+                onClick={() => setPendingSettlementChange(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={savingSettlementMode}
+                onClick={() => void confirmSettlementModeChange()}
+                className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {savingSettlementMode ? "Salvando..." : "Confirmar alteração"}
+              </button>
+            </div>
+          </>
+        )}
       </Dialog>
     </div>
   );
