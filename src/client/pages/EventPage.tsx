@@ -19,6 +19,7 @@ import {
 import type { EventDetail, Expense, Transfer } from "../../shared/types";
 import { api } from "../api";
 import { CopyWhatsAppButton } from "../components/CopyWhatsAppButton";
+import { CurrencyInput } from "../components/ui/CurrencyInput";
 import { Dialog } from "../components/ui/Dialog";
 import {
   canToggleTransferPaid,
@@ -32,7 +33,7 @@ import {
   sortTransfersForUser,
 } from "../eventPermissions";
 import { resolveDefaultPaidById } from "../expenseFormDefaults";
-import { formatCents, formatCentsForInput, parseAmountToCents } from "../format";
+import { formatCents } from "../format";
 import { getParticipantDeletionInfo } from "../participantDeletion";
 import {
   createClientKey,
@@ -69,7 +70,7 @@ export function EventPage() {
   const [expenseDialogOpen, setExpenseDialogOpen] = useState(false);
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
   const [description, setDescription] = useState("");
-  const [amountInput, setAmountInput] = useState("");
+  const [amountCents, setAmountCents] = useState<number | null>(null);
   const [paidById, setPaidById] = useState("");
   const [splitAmongIds, setSplitAmongIds] = useState<string[]>([]);
   const [savingExpense, setSavingExpense] = useState(false);
@@ -275,7 +276,7 @@ export function EventPage() {
   function openNewExpenseDialog() {
     setEditingExpenseId(null);
     setDescription("");
-    setAmountInput("");
+    setAmountCents(null);
     setExpenseError(null);
     if (event) {
       setSplitAmongIds(event.participants.map((p) => p.id));
@@ -294,7 +295,7 @@ export function EventPage() {
   function startEditExpense(expense: Expense) {
     setEditingExpenseId(expense.id);
     setDescription(expense.description);
-    setAmountInput(formatCentsForInput(expense.amountCents));
+    setAmountCents(expense.amountCents);
     setPaidById(expense.paidById);
     setSplitAmongIds(expense.splitAmongIds);
     setExpenseError(null);
@@ -305,7 +306,7 @@ export function EventPage() {
     setExpenseDialogOpen(false);
     setEditingExpenseId(null);
     setDescription("");
-    setAmountInput("");
+    setAmountCents(null);
     setExpenseError(null);
     if (event) {
       setSplitAmongIds(event.participants.map((p) => p.id));
@@ -325,8 +326,7 @@ export function EventPage() {
     setError(null);
     setExpenseError(null);
 
-    const amountCents = parseAmountToCents(amountInput);
-    if (!description.trim() || !amountCents) {
+    if (!description.trim() || !amountCents || amountCents <= 0) {
       setExpenseError("Informe uma descrição e um valor válido maior que zero.");
       return;
     }
@@ -1403,13 +1403,10 @@ export function EventPage() {
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-600">Valor (R$)</label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={amountInput}
-                    onChange={(e) => setAmountInput(e.target.value)}
-                    placeholder="Ex: 120,50"
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  <CurrencyInput
+                    value={amountCents}
+                    onChange={setAmountCents}
+                    placeholder="Ex: R$ 120,50"
                     required
                   />
                 </div>
